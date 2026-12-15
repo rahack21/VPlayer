@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/action_search" android:title="@string/search" android:icon="@drawable/ic_search"
+        app:showAsAction="ifRoom|collapseActionView" app:actionViewClass="androidx.appcompat.widget.SearchView" />
+    <item android:id="@+id/action_open" android:title="@string/open_file" android:icon="@drawable/ic_folder_open"
+        app:showAsAction="ifRoom" />
+    <item android:id="@+id/action_stream" android:title="@string/network_stream" android:icon="@drawable/ic_link"
+        app:showAsAction="ifRoom" />
+    <item android:id="@+id/action_resume" android:title="@string/continue_last" app:showAsAction="never" />
+    <item android:id="@+id/action_sort" android:title="@string/sort" app:showAsAction="never" />
+    <item android:id="@+id/action_refresh" android:title="@string/refresh" app:showAsAction="never" />
+</menu>

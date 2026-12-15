@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VPlayer</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Video ka naam…</string>
+    <string name="open_file">Open file</string>
+    <string name="network_stream">Network stream (URL)</string>
+    <string name="continue_last">Continue last video</string>
+    <string name="sort">Sort</string>
+    <string name="refresh">Refresh</string>
+    <string name="all_videos">All videos</string>
+    <string name="play">Play</string>
+    <string name="need_permission">Videos dikhane ke liye storage permission chahiye.</string>
+    <string name="grant">Allow karein</string>
+    <string name="no_videos">Phone mein koi video nahi mila. Upar folder button se file kholein.</string>
+    <string name="nothing_played">Abhi tak kuch play nahi hua.</string>
+    <string name="cant_open">Ye file khul nahi saki</string>
+    <string name="cant_play">Ye video play nahi ho saka</string>
+    <string name="audio_track">Audio track</string>
+    <string name="no_audio">Koi audio track nahi</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="load_subtitle">Subtitle file load karein…</string>
+    <string name="subtitle_loaded">Subtitle load ho gaya</string>
+    <string name="speed">Playback speed</string>
+    <string name="audio_delay">Audio delay (sync)</string>
+    <string name="subtitle_delay">Subtitle delay (sync)</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="decoder_hw">Decoder: Hardware (tap = Software)</string>
+    <string name="decoder_sw">Decoder: Software (tap = Hardware)</string>
+    <string name="no_pip">Is phone mein PiP support nahi hai</string>
+    <string name="loop_on">Repeat: ON</string>
+    <string name="loop_off">Repeat: OFF</string>
+    <string name="locked">Screen locked</string>
+    <string name="more">More</string>
+    <plurals name="videos">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+</resources>
