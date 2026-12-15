@@ -29,7 +29,7 @@ Audio bhi: AAC, AC3, E-AC3, DTS, FLAC, Opus, MP3.
    - `app-armeabi-v7a-release.apk` → purane 32-bit phones
    - `app-universal-release.apk` → har phone par chalega, par size bada hai
 
-Agar aap `v1.0` jaisa tag push karein, to APK GitHub **Releases** page par bhi aa jayegi.
+Har build ke baad APK repo ke **Releases** page par bhi aa jaati hai — phone se seedha download karein.
 
 ### (Optional) Apni signing key
 Bina key ke har build alag debug key se sign hoti hai, to naya version install karne se pehle purana uninstall karna padega.
