@@ -22,9 +22,11 @@ import android.text.format.DateFormat
 import android.util.Rational
 import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.ScaleGestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -101,6 +103,7 @@ class PlayerActivity : AppCompatActivity() {
     private var gVolume = true
     private var gSeek = true
     private var gDoubleTap = true
+    private var gZoom = true
     private var volumeBoost = false
     private var rememberBright = false
 
@@ -130,6 +133,9 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnLoop: ImageButton
     private lateinit var btnUnlock: ImageButton
     private lateinit var btnSpeed: TextView
+    private lateinit var btnZoom: TextView
+    private lateinit var topBar: View
+    private lateinit var bottomBar: View
     private lateinit var btnMute: ImageButton
     private lateinit var txtMeta: TextView
     private lateinit var levelBox: LinearLayout
@@ -197,6 +203,7 @@ class PlayerActivity : AppCompatActivity() {
         gVolume = prefs.getBoolean("g_volume", true)
         gSeek = prefs.getBoolean("g_seek", true)
         gDoubleTap = prefs.getBoolean("g_doubletap", true)
+        gZoom = prefs.getBoolean("g_zoom", true)
         volumeBoost = prefs.getBoolean("volume_boost", false)
         rememberBright = prefs.getBoolean("remember_brightness", false)
         showRemaining = prefs.getBoolean("show_remaining", false)
@@ -233,7 +240,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         loadSettings()
-        player.attachViews(videoLayout, null, true, false)
+        player.attachViews(videoLayout, null, true, true)
         if (uris.isEmpty()) {
             finish()
             return
@@ -300,9 +307,23 @@ class PlayerActivity : AppCompatActivity() {
         dtLeft = findViewById(R.id.dt_left)
         dtRight = findViewById(R.id.dt_right)
 
-        ViewCompat.setOnApplyWindowInsetsListener(controls) { v, insets ->
+        btnZoom = findViewById(R.id.btn_zoom)
+        topBar = findViewById(R.id.top_bar)
+        bottomBar = findViewById(R.id.bottom_bar)
+        btnZoom.setOnClickListener { resetZoom(true) }
+
+        // The dark gradients run edge to edge (under the notch too);
+        // only the buttons/text inside them are moved away from the notch and system bars.
+        val tp = intArrayOf(topBar.paddingLeft, topBar.paddingTop, topBar.paddingRight, topBar.paddingBottom)
+        val bp = intArrayOf(bottomBar.paddingLeft, bottomBar.paddingTop, bottomBar.paddingRight, bottomBar.paddingBottom)
+        val unlockMargin = (btnUnlock.layoutParams as FrameLayout.LayoutParams).marginStart
+        ViewCompat.setOnApplyWindowInsetsListener(controls) { _, insets ->
             val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.systemBars())
-            v.setPadding(c.left, c.top, c.right, c.bottom)
+            topBar.setPadding(tp[0] + c.left, tp[1] + c.top, tp[2] + c.right, tp[3])
+            bottomBar.setPadding(bp[0] + c.left, bp[1], bp[2] + c.right, bp[3] + c.bottom)
+            val lp = btnUnlock.layoutParams as FrameLayout.LayoutParams
+            lp.marginStart = unlockMargin + c.left
+            btnUnlock.layoutParams = lp
             insets
         }
 
@@ -698,6 +719,12 @@ class PlayerActivity : AppCompatActivity() {
     private var gStartBright = 0.5f
     private var gStartLevel = 0f
 
+    // ---------- zoom ----------
+    private var zoom = 1f
+    private var pinching = false
+    private var pinchedThisTouch = false
+    private val maxZoom = 5f
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupGestures() {
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -721,6 +748,12 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
                 if (locked || e1 == null) return false
+                if (pinching || pinchedThisTouch || e2.pointerCount > 1) return true
+                if (zoom > 1.01f && mode == Mode.NONE) {
+                    // Zoomed in: one-finger drag moves the video
+                    panBy(-distanceX, -distanceY)
+                    return true
+                }
                 val w = gestureView.width.toFloat()
                 val h = gestureView.height.toFloat()
                 if (w <= 0f || h <= 0f) return false
@@ -793,9 +826,35 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
 
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+                if (locked || !gZoom) return false
+                pinching = true
+                pinchedThisTouch = true
+                mode = Mode.NONE
+                levelBox.visibility = View.GONE
+                return true
+            }
+
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                zoomBy(d.scaleFactor, d.focusX, d.focusY)
+                info("Zoom " + (zoom * 100).roundToInt() + "%")
+                return true
+            }
+
+            override fun onScaleEnd(d: ScaleGestureDetector) {
+                pinching = false
+                if (zoom < 1.05f) resetZoom(false)
+                hideInfoLater()
+            }
+        })
+        scaleDetector.isQuickScaleEnabled = false
+
         gestureView.setOnTouchListener { _, ev ->
+            scaleDetector.onTouchEvent(ev)
             detector.onTouchEvent(ev)
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                pinchedThisTouch = false
                 if (mode == Mode.SEEK && gSeekTarget >= 0) seekTo(gSeekTarget)
                 if (mode == Mode.BRIGHT && rememberBright) {
                     prefs.edit().putFloat("bright", currentBrightness()).apply()
@@ -810,6 +869,65 @@ class PlayerActivity : AppCompatActivity() {
             }
             true
         }
+    }
+
+    // =====================================================================
+    // Zoom (pinch) + pan
+    private fun zoomBy(factor: Float, focusX: Float, focusY: Float) {
+        val newZoom = (zoom * factor).coerceIn(1f, maxZoom)
+        val k = newZoom / zoom
+        val cx = videoLayout.width / 2f
+        val cy = videoLayout.height / 2f
+        // keep the point under the fingers in place
+        videoLayout.translationX = (focusX - cx) - ((focusX - cx) - videoLayout.translationX) * k
+        videoLayout.translationY = (focusY - cy) - ((focusY - cy) - videoLayout.translationY) * k
+        zoom = newZoom
+        videoLayout.scaleX = zoom
+        videoLayout.scaleY = zoom
+        clampPan()
+        updateZoomChip()
+    }
+
+    private fun panBy(dx: Float, dy: Float) {
+        videoLayout.translationX += dx
+        videoLayout.translationY += dy
+        clampPan()
+    }
+
+    private fun clampPan() {
+        val maxX = (videoLayout.width * (zoom - 1f)) / 2f
+        val maxY = (videoLayout.height * (zoom - 1f)) / 2f
+        videoLayout.translationX = videoLayout.translationX.coerceIn(-maxX, maxX)
+        videoLayout.translationY = videoLayout.translationY.coerceIn(-maxY, maxY)
+    }
+
+    private fun resetZoom(animate: Boolean) {
+        zoom = 1f
+        if (animate) {
+            videoLayout.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+                .setDuration(200).start()
+        } else {
+            videoLayout.animate().cancel()
+            videoLayout.scaleX = 1f
+            videoLayout.scaleY = 1f
+            videoLayout.translationX = 0f
+            videoLayout.translationY = 0f
+        }
+        updateZoomChip()
+    }
+
+    private fun updateZoomChip() {
+        if (zoom > 1.01f) {
+            btnZoom.text = "" + (zoom * 100).roundToInt() + "%"
+            btnZoom.visibility = View.VISIBLE
+        } else {
+            btnZoom.visibility = View.GONE
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        resetZoom(false)
     }
 
     private fun currentBrightness(): Float {
@@ -832,6 +950,7 @@ class PlayerActivity : AppCompatActivity() {
     // Buttons: aspect, rotate, speed, loop, PiP
     private fun cycleAspect() {
         scaleIdx = (scaleIdx + 1) % scales.size
+        resetZoom(false)
         player.setVideoScale(scales[scaleIdx].first)
         info(scales[scaleIdx].second)
         hideInfoLater()
@@ -892,6 +1011,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode) {
+            resetZoom(false)
             hideControls()
             btnUnlock.visibility = View.GONE
             txtInfo.visibility = View.GONE

@@ -51,6 +51,9 @@
             app:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="g_seek" app:title="Seek (horizontal swipe)"
             app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="g_zoom" app:title="Pinch to zoom"
+            app:summary="Pinch with two fingers to zoom, drag to move the zoomed video"
+            app:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="g_doubletap" app:title="Double-tap to seek"
             app:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="volume_boost" app:title="Volume boost (up to 200%)"

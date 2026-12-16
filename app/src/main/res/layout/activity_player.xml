@@ -122,6 +122,7 @@
 
         <!-- Top bar -->
         <LinearLayout
+            android:id="@+id/top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="top"
@@ -193,6 +194,7 @@
 
         <!-- Bottom -->
         <LinearLayout
+            android:id="@+id/bottom_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
@@ -239,6 +241,22 @@
                 <ImageButton android:id="@+id/btn_mute" style="@style/IconBtn" android:contentDescription="Mute" android:src="@drawable/ic_volume" />
 
                 <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/btn_zoom"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_dark"
+                    android:drawableEnd="@drawable/ic_close_small"
+                    android:drawablePadding="6dp"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="10dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/btn_speed"
