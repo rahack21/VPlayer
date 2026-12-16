@@ -6,41 +6,41 @@
             app:entries="@array/theme_names" app:entryValues="@array/theme_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="amoled" app:title="AMOLED pure black"
-            app:summary="Dark theme mein bilkul kaala background (battery bachata hai)"
+            app:summary="Pure black background in dark theme (saves battery on OLED screens)"
             app:defaultValue="false" app:iconSpaceReserved="false" />
         <ListPreference app:key="accent" app:title="Accent colour" app:defaultValue="orange"
             app:entries="@array/accent_names" app:entryValues="@array/accent_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
-        <ListPreference app:key="library_layout" app:title="Video list ka layout" app:defaultValue="list"
+        <ListPreference app:key="library_layout" app:title="Video list layout" app:defaultValue="list"
             app:entries="@array/layout_names" app:entryValues="@array/layout_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="show_thumbs" app:title="Thumbnails dikhayein"
+        <SwitchPreferenceCompat app:key="show_thumbs" app:title="Show thumbnails"
             app:defaultValue="true" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="show_continue" app:title="Continue watching row"
-            app:summary="Home par adhoore videos dikhayein" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="show_continue" app:title="Continue watching"
+            app:summary="Show unfinished videos on the home screen" app:defaultValue="true" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Playback" app:iconSpaceReserved="false">
-        <SwitchPreferenceCompat app:key="resume" app:title="Jahan chhoda wahin se chalayein"
+        <SwitchPreferenceCompat app:key="resume" app:title="Resume where you left off"
             app:defaultValue="true" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="auto_next" app:title="Agla video apne aap chalayein"
+        <SwitchPreferenceCompat app:key="auto_next" app:title="Auto-play next video"
             app:defaultValue="true" app:iconSpaceReserved="false" />
         <ListPreference app:key="default_speed" app:title="Default speed" app:defaultValue="1.0"
             app:entries="@array/speed_names" app:entryValues="@array/speed_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="remember_speed" app:title="Aakhri speed yaad rakhein"
+        <SwitchPreferenceCompat app:key="remember_speed" app:title="Remember last used speed"
             app:defaultValue="false" app:iconSpaceReserved="false" />
-        <ListPreference app:key="seek_step" app:title="Aage/peeche jump" app:defaultValue="10"
+        <ListPreference app:key="seek_step" app:title="Seek step" app:defaultValue="10"
             app:entries="@array/seek_names" app:entryValues="@array/seek_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
         <ListPreference app:key="orientation" app:title="Screen orientation" app:defaultValue="landscape"
             app:entries="@array/orientation_names" app:entryValues="@array/orientation_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="auto_pip" app:title="Home dabane par PiP"
-            app:summary="App se bahar jaane par video chhoti window mein chalti rahe"
+        <SwitchPreferenceCompat app:key="auto_pip" app:title="Auto picture-in-picture"
+            app:summary="Keep playing in a small window when you leave the app"
             app:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="hw" app:title="Hardware decoding"
-            app:summary="Band karein agar koi video atke ya hare/kaale dabbe dikhein"
+            app:summary="Turn off if a video stutters or shows green/black blocks"
             app:defaultValue="true" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
@@ -51,12 +51,12 @@
             app:defaultValue="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="g_seek" app:title="Seek (horizontal swipe)"
             app:defaultValue="true" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="g_doubletap" app:title="Double-tap se aage/peeche"
+        <SwitchPreferenceCompat app:key="g_doubletap" app:title="Double-tap to seek"
             app:defaultValue="true" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="volume_boost" app:title="Volume boost (200% tak)"
-            app:summary="Max volume ke baad bhi swipe karke awaaz badhayein"
+        <SwitchPreferenceCompat app:key="volume_boost" app:title="Volume boost (up to 200%)"
+            app:summary="Swipe past maximum volume to make it louder"
             app:defaultValue="false" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="remember_brightness" app:title="Player brightness yaad rakhein"
+        <SwitchPreferenceCompat app:key="remember_brightness" app:title="Remember player brightness"
             app:defaultValue="false" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
@@ -69,18 +69,18 @@
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="sub_bold" app:title="Bold text"
             app:defaultValue="false" app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="sub_bg" app:title="Text ke peeche kaala background"
+        <SwitchPreferenceCompat app:key="sub_bg" app:title="Background behind text"
             app:defaultValue="false" app:iconSpaceReserved="false" />
         <ListPreference app:key="sub_encoding" app:title="Encoding" app:defaultValue=""
-            app:summary="Agar subtitle mein ajeeb nishaan dikhein to badlein"
+            app:summary="Change this if subtitles show garbled characters"
             app:entries="@array/sub_enc_names" app:entryValues="@array/sub_enc_values"
             app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Data" app:iconSpaceReserved="false">
-        <Preference app:key="clear_history" app:title="Watch history saaf karein"
-            app:summary="Resume points aur Continue watching hata dein" app:iconSpaceReserved="false" />
-        <Preference app:key="clear_cache" app:title="Thumbnail cache saaf karein" app:iconSpaceReserved="false" />
+        <Preference app:key="clear_history" app:title="Clear watch history"
+            app:summary="Remove resume points and Continue watching" app:iconSpaceReserved="false" />
+        <Preference app:key="clear_cache" app:title="Clear thumbnail cache" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="About" app:iconSpaceReserved="false">

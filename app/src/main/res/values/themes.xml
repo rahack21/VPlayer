@@ -22,7 +22,7 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <!-- AMOLED pure black (sirf dark mode mein) -->
+    <!-- AMOLED pure black (dark mode only) -->
     <style name="Amoled" parent="">
         <item name="appBg">#000000</item>
         <item name="appSurface">#121214</item>

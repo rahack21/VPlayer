@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string-array name="theme_names"><item>Dark</item><item>Light</item><item>Phone ke hisaab se</item></string-array>
+    <string-array name="theme_names"><item>Dark</item><item>Light</item><item>Follow system</item></string-array>
     <string-array name="theme_values"><item>dark</item><item>light</item><item>system</item></string-array>
 
     <string-array name="accent_names"><item>Orange</item><item>Blue</item><item>Green</item><item>Pink</item><item>Purple</item><item>Red</item><item>Teal</item></string-array>
@@ -12,18 +12,18 @@
     <string-array name="speed_names"><item>0.5x</item><item>0.75x</item><item>1x (Normal)</item><item>1.25x</item><item>1.5x</item><item>2x</item></string-array>
     <string-array name="speed_values"><item>0.5</item><item>0.75</item><item>1.0</item><item>1.25</item><item>1.5</item><item>2.0</item></string-array>
 
-    <string-array name="seek_names"><item>5 second</item><item>10 second</item><item>15 second</item><item>30 second</item></string-array>
+    <string-array name="seek_names"><item>5 seconds</item><item>10 seconds</item><item>15 seconds</item><item>30 seconds</item></string-array>
     <string-array name="seek_values"><item>5</item><item>10</item><item>15</item><item>30</item></string-array>
 
-    <string-array name="orientation_names"><item>Landscape</item><item>Portrait</item><item>Auto-rotate (phone sensor)</item></string-array>
+    <string-array name="orientation_names"><item>Landscape</item><item>Portrait</item><item>Auto-rotate</item></string-array>
     <string-array name="orientation_values"><item>landscape</item><item>portrait</item><item>auto</item></string-array>
 
-    <string-array name="sub_size_names"><item>Bahut chhota</item><item>Chhota</item><item>Normal</item><item>Bada</item><item>Bahut bada</item></string-array>
+    <string-array name="sub_size_names"><item>Extra small</item><item>Small</item><item>Normal</item><item>Large</item><item>Extra large</item></string-array>
     <string-array name="sub_size_values"><item>22</item><item>19</item><item>16</item><item>13</item><item>10</item></string-array>
 
     <string-array name="sub_color_names"><item>White</item><item>Yellow</item><item>Cyan</item><item>Green</item></string-array>
     <string-array name="sub_color_values"><item>16777215</item><item>16776960</item><item>65535</item><item>65280</item></string-array>
 
-    <string-array name="sub_enc_names"><item>Auto</item><item>UTF-8</item><item>Hindi/English purani files (Windows-1252)</item><item>Arabic/Urdu (Windows-1256)</item><item>Cyrillic (Windows-1251)</item><item>Chinese (GB18030)</item></string-array>
+    <string-array name="sub_enc_names"><item>Auto</item><item>UTF-8</item><item>Western European (Windows-1252)</item><item>Arabic / Urdu (Windows-1256)</item><item>Cyrillic (Windows-1251)</item><item>Chinese (GB18030)</item></string-array>
     <string-array name="sub_enc_values"><item></item><item>UTF-8</item><item>Windows-1252</item><item>Windows-1256</item><item>Windows-1251</item><item>GB18030</item></string-array>
 </resources>

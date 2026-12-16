@@ -46,7 +46,7 @@ import java.util.concurrent.Executors
 
 data class VideoItem(
     val name: String,
-    val src: String,          // file path (agar readable) warna content:// uri
+    val src: String,          // readable file path, otherwise a content:// uri
     val contentUri: Uri,
     val duration: Long,
     val size: Long,
@@ -203,7 +203,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateLayoutMenu()
         if (!loadedOnce) return
-        // Continue-watching aur progress bars ko taaza karein
+        // Refresh Continue watching and progress bars
         if (currentFolder == null && query.isBlank()) render()
         else recycler.adapter?.notifyDataSetChanged()
     }
@@ -476,7 +476,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showContinueSheet(c: ContinueItem) {
-        val details = "Ruka hua: " + Fmt.time(c.pos) + " / " + Fmt.time(c.len) +
+        val details = "Stopped at: " + Fmt.time(c.pos) + " / " + Fmt.time(c.len) +
                 "\n" + (if (c.src.startsWith("/")) c.src else c.video?.folder ?: c.src)
         val shareUri = c.video?.contentUri ?: if (c.src.startsWith("content://")) Uri.parse(c.src) else null
         showSheet(c.title, details, c.src, shareUri) { fromStart ->
@@ -528,7 +528,7 @@ class MainActivity : AppCompatActivity() {
     // =====================================================================
     // Dialogs
     private fun showSortDialog() {
-        val items = arrayOf("Name (A–Z)", "Date (naye pehle)", "Size (bade pehle)", "Length (lambe pehle)")
+        val items = arrayOf("Name (A–Z)", "Date (newest first)", "Size (largest first)", "Length (longest first)")
         AlertDialog.Builder(this)
             .setTitle(R.string.sort)
             .setSingleChoiceItems(items, prefs.getInt("sort", 0)) { d, which ->
@@ -643,7 +643,7 @@ class ContinueAdapter(
         val c = items[position]
         h.title.text = c.title
         h.dur.text = Fmt.time(c.len)
-        h.info.text = Fmt.time(c.len - c.pos) + " baaki"
+        h.info.text = Fmt.time(c.len - c.pos) + " left"
         h.progress.visibility = View.VISIBLE
         h.progress.max = 1000
         h.progress.progress = (c.pos * 1000 / c.len).toInt().coerceIn(0, 1000)

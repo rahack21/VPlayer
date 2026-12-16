@@ -202,7 +202,7 @@ class PlayerActivity : AppCompatActivity() {
         showRemaining = prefs.getBoolean("show_remaining", false)
     }
 
-    /** Subtitle style settings LibVLC options se lagte hain. Galat option par bhi app crash na ho. */
+    /** Subtitle style settings are LibVLC options. Falls back to defaults if an option is rejected. */
     private fun createLibVlc(): LibVLC {
         val base = arrayListOf("--audio-time-stretch", "--http-reconnect", "-v")
         val opts = ArrayList(base)
@@ -728,7 +728,7 @@ class PlayerActivity : AppCompatActivity() {
                 val dy = e1.y - e2.y
 
                 if (mode == Mode.NONE) {
-                    // status bar / nav bar ke paas se shuru hue swipe ignore karein
+                    // Ignore swipes that start at the status bar / navigation bar edge
                     val edge = 40 * resources.displayMetrics.density
                     if (e1.y < edge || e1.y > h - edge) return false
                     if (abs(dx) < 12 && abs(dy) < 12) return false
@@ -885,7 +885,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Home button dabane par video chhoti window (PiP) mein chalti rahe
+        // Keep playing in picture-in-picture when the user presses Home
         if (player.isPlaying && prefs.getBoolean("auto_pip", true)) enterPip()
     }
 

@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Optional: GitHub Secrets se apni release key (taaki updates bina uninstall ke install hon)
+// Optional: release key from GitHub Secrets (so updates install without uninstalling)
 val ksFile = System.getenv("SIGNING_KEYSTORE")?.let { file(it) }
 
 android {
@@ -14,8 +14,8 @@ android {
         applicationId = "com.vplayer.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     signingConfigs {
@@ -36,7 +36,7 @@ android {
         }
     }
 
-    // Har phone type ke liye alag chhoti APK + ek universal APK
+    // One small APK per CPU type + one universal APK
     splits {
         abi {
             isEnable = true

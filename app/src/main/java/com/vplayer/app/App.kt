@@ -33,7 +33,7 @@ object Ui {
         AppCompatDelegate.setDefaultNightMode(mode)
     }
 
-    /** Accent colour + AMOLED overlay. setContentView se pehle call karein. */
+    /** Accent colour + AMOLED overlay. Call before setContentView. */
     fun applyTheme(a: Activity) {
         val p = prefs(a)
         val accent = when (p.getString("accent", "orange")) {
@@ -86,7 +86,7 @@ object Ui {
     }
 }
 
-/** 16:9 box – thumbnails ke liye */
+/** 16:9 box for thumbnails */
 class AspectFrame @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null

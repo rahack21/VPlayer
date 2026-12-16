@@ -38,7 +38,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:theme="@style/Theme.VPlayer.Player">
 
-            <!-- Doosre apps (File manager, WhatsApp, Chrome) se "Open with VPlayer" -->
+            <!-- "Open with VPlayer" from other apps (file manager, WhatsApp, Chrome) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
