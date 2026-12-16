@@ -13,12 +13,14 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.text.format.DateFormat
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -29,13 +31,16 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.ConcatAdapter
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.bumptech.glide.Glide
-import com.bumptech.glide.request.RequestOptions
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import java.io.File
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -46,10 +51,22 @@ data class VideoItem(
     val duration: Long,
     val size: Long,
     val date: Long,
-    val folder: String
+    val folder: String,
+    val width: Int,
+    val height: Int
 )
 
-data class FolderItem(val key: String, val name: String, val count: Int)
+data class FolderItem(val key: String, val name: String, val count: Int, val size: Long)
+
+data class ContinueItem(
+    val src: String,
+    val title: String,
+    val pos: Long,
+    val len: Long,
+    val time: Long,
+    val thumb: Any?,
+    val video: VideoItem?
+)
 
 object Fmt {
     fun time(ms: Long): String {
@@ -72,6 +89,8 @@ object Fmt {
             else -> String.format(Locale.US, "%.0f KB", kb)
         }
     }
+
+    fun ext(name: String): String = name.substringAfterLast('.', "").uppercase(Locale.US)
 }
 
 class MainActivity : AppCompatActivity() {
@@ -81,18 +100,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var toolbar: MaterialToolbar
+    private lateinit var swipe: SwipeRefreshLayout
     private lateinit var recycler: RecyclerView
     private lateinit var empty: View
     private lateinit var emptyText: TextView
     private lateinit var emptyBtn: MaterialButton
     private lateinit var mainLoading: ProgressBar
     private lateinit var prefs: SharedPreferences
+    private var searchItem: MenuItem? = null
 
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var allVideos: List<VideoItem> = emptyList()
     private var currentFolder: String? = null
     private var query = ""
+    private var loadedOnce = false
+    private var themeStamp = 0L
 
     private val permission: String
         get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
@@ -114,12 +137,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    // =====================================================================
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.applyTheme(this)
         setContentView(R.layout.activity_main)
-        prefs = getSharedPreferences("vplayer", MODE_PRIVATE)
+        prefs = Ui.prefs(this)
+        themeStamp = Ui.themeStamp(this)
 
         toolbar = findViewById(R.id.toolbar)
+        swipe = findViewById(R.id.swipe)
         recycler = findViewById(R.id.recycler)
         empty = findViewById(R.id.empty)
         emptyText = findViewById(R.id.empty_text)
@@ -129,11 +156,12 @@ class MainActivity : AppCompatActivity() {
         recycler.layoutManager = LinearLayoutManager(this)
         toolbar.inflateMenu(R.menu.main)
         toolbar.setOnMenuItemClickListener { onMenu(it) }
-        toolbar.setNavigationOnClickListener { currentFolder = null; render() }
+        toolbar.setNavigationOnClickListener { goHome() }
 
-        val searchView = toolbar.menu.findItem(R.id.action_search).actionView as SearchView
-        searchView.queryHint = getString(R.string.search_hint)
-        searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+        searchItem = toolbar.menu.findItem(R.id.action_search)
+        val searchView = searchItem?.actionView as? SearchView
+        searchView?.queryHint = getString(R.string.search_hint)
+        searchView?.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(q: String?): Boolean = true
             override fun onQueryTextChange(q: String?): Boolean {
                 query = q ?: ""
@@ -142,15 +170,24 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        swipe.setColorSchemeColors(themeColor(androidx.appcompat.R.attr.colorPrimary))
+        swipe.setOnChildScrollUpCallback { _, _ -> recycler.canScrollVertically(-1) }
+        swipe.setOnRefreshListener {
+            if (hasPermission()) loadVideos() else {
+                swipe.isRefreshing = false
+                askPermission()
+            }
+        }
+
         emptyBtn.setOnClickListener { askPermission() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentFolder != null) {
-                    currentFolder = null
-                    render()
-                } else {
-                    finish()
+                val s = searchItem
+                when {
+                    s != null && s.isActionViewExpanded -> s.collapseActionView()
+                    currentFolder != null -> goHome()
+                    else -> finish()
                 }
             }
         })
@@ -160,8 +197,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Watch-progress bars refresh
-        recycler.adapter?.notifyDataSetChanged()
+        if (Ui.themeStamp(this) != themeStamp) {
+            recreate()
+            return
+        }
+        updateLayoutMenu()
+        if (!loadedOnce) return
+        // Continue-watching aur progress bars ko taaza karein
+        if (currentFolder == null && query.isBlank()) render()
+        else recycler.adapter?.notifyDataSetChanged()
+    }
+
+    private fun themeColor(attr: Int): Int {
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(attr, tv, true)
+        return tv.data
     }
 
     private fun hasPermission() =
@@ -169,9 +219,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun askPermission() = permLauncher.launch(permission)
 
+    private fun isGrid() = prefs.getString("library_layout", "list") == "grid"
+    private fun showThumbs() = prefs.getBoolean("show_thumbs", true)
+
+    private fun updateLayoutMenu() {
+        toolbar.menu.findItem(R.id.action_layout)?.title =
+            getString(if (isGrid()) R.string.list_view else R.string.grid_view)
+    }
+
     private fun onMenu(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.action_open -> openDoc.launch(arrayOf("video/*", "application/octet-stream", "application/x-matroska"))
+            R.id.action_settings -> startActivity(Intent(this, SettingsActivity::class.java))
+            R.id.action_layout -> {
+                prefs.edit().putString("library_layout", if (isGrid()) "list" else "grid").apply()
+                updateLayoutMenu()
+                render()
+            }
             R.id.action_stream -> showStreamDialog()
             R.id.action_resume -> resumeLast()
             R.id.action_sort -> showSortDialog()
@@ -181,8 +245,15 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun goHome() {
+        currentFolder = null
+        render()
+    }
+
+    // =====================================================================
+    // Data
     private fun loadVideos() {
-        mainLoading.visibility = View.VISIBLE
+        if (!swipe.isRefreshing && allVideos.isEmpty()) mainLoading.visibility = View.VISIBLE
         empty.visibility = View.GONE
         executor.execute {
             val out = ArrayList<VideoItem>()
@@ -194,7 +265,9 @@ class MainActivity : AppCompatActivity() {
                 MediaStore.Video.Media.DURATION,
                 MediaStore.Video.Media.SIZE,
                 MediaStore.Video.Media.DATE_ADDED,
-                MediaStore.Video.Media.BUCKET_DISPLAY_NAME
+                MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+                MediaStore.Video.Media.WIDTH,
+                MediaStore.Video.Media.HEIGHT
             )
             try {
                 contentResolver.query(collection, proj, null, null, null)?.use { c ->
@@ -205,6 +278,8 @@ class MainActivity : AppCompatActivity() {
                     val iSize = c.getColumnIndexOrThrow(proj[4])
                     val iDate = c.getColumnIndexOrThrow(proj[5])
                     val iBucket = c.getColumnIndexOrThrow(proj[6])
+                    val iW = c.getColumnIndexOrThrow(proj[7])
+                    val iH = c.getColumnIndexOrThrow(proj[8])
                     while (c.moveToNext()) {
                         val id = c.getLong(iId)
                         val uri = ContentUris.withAppendedId(collection, id)
@@ -217,7 +292,8 @@ class MainActivity : AppCompatActivity() {
                         out.add(
                             VideoItem(
                                 name, src, uri,
-                                c.getLong(iDur), c.getLong(iSize), c.getLong(iDate), folder
+                                c.getLong(iDur), c.getLong(iSize), c.getLong(iDate), folder,
+                                c.getInt(iW), c.getInt(iH)
                             )
                         )
                     }
@@ -227,11 +303,38 @@ class MainActivity : AppCompatActivity() {
             }
             main.post {
                 allVideos = out
+                loadedOnce = true
+                swipe.isRefreshing = false
                 render()
             }
         }
     }
 
+    private fun continueItems(): List<ContinueItem> {
+        val bySrc = allVideos.associateBy { it.src }
+        val out = ArrayList<ContinueItem>()
+        for ((k, v) in prefs.all) {
+            if (!k.startsWith("pos_")) continue
+            val pos = v as? Long ?: continue
+            val src = k.removePrefix("pos_")
+            val len = prefs.getLong("len_$src", 0)
+            if (len <= 0 || pos <= 0) continue
+            if (src.startsWith("/") && !File(src).exists()) continue
+            val video = bySrc[src]
+            val title = prefs.getString("title_$src", null) ?: video?.name ?: src.substringAfterLast('/')
+            val thumb: Any? = when {
+                video != null -> video.contentUri
+                src.startsWith("/") -> File(src)
+                src.startsWith("content://") -> Uri.parse(src)
+                else -> null
+            }
+            out.add(ContinueItem(src, title, pos, len, prefs.getLong("time_$src", 0), thumb, video))
+        }
+        return out.sortedByDescending { it.time }.take(15)
+    }
+
+    // =====================================================================
+    // Screens
     private fun render() {
         mainLoading.visibility = View.GONE
         if (!hasPermission() && allVideos.isEmpty()) {
@@ -247,35 +350,69 @@ class MainActivity : AppCompatActivity() {
 
         val q = query.trim()
         if (q.isNotEmpty()) {
-            showVideos(getString(R.string.search), allVideos.filter { it.name.contains(q, ignoreCase = true) }, false)
+            val found = allVideos.filter { it.name.contains(q, ignoreCase = true) }
+            showVideos(getString(R.string.search), found, false)
+            if (found.isEmpty()) showEmpty(getString(R.string.no_results), false)
             return
         }
 
         val f = currentFolder
-        if (f == null) {
-            toolbar.title = getString(R.string.app_name)
-            toolbar.navigationIcon = null
-            val folders = ArrayList<FolderItem>()
-            folders.add(FolderItem(ALL, getString(R.string.all_videos), allVideos.size))
-            allVideos.groupBy { it.folder }
-                .toSortedMap(String.CASE_INSENSITIVE_ORDER)
-                .forEach { (k, v) -> folders.add(FolderItem(k, k, v.size)) }
-            recycler.adapter = FolderAdapter(folders) {
-                currentFolder = it.key
-                render()
-            }
-        } else {
+        if (f == null) showHome()
+        else {
             val list = if (f == ALL) allVideos else allVideos.filter { it.folder == f }
             showVideos(if (f == ALL) getString(R.string.all_videos) else f, list, true)
         }
     }
 
+    private fun showHome() {
+        toolbar.title = getString(R.string.app_name)
+        toolbar.subtitle = null
+        toolbar.navigationIcon = null
+
+        val folders = ArrayList<FolderItem>()
+        folders.add(FolderItem(ALL, getString(R.string.all_videos), allVideos.size, allVideos.sumOf { it.size }))
+        allVideos.groupBy { it.folder }
+            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            .forEach { (k, v) -> folders.add(FolderItem(k, k, v.size, v.sumOf { it.size })) }
+
+        val stats = resources.getQuantityString(R.plurals.videos, allVideos.size, allVideos.size) +
+                "  ·  " + Fmt.size(allVideos.sumOf { it.size }) +
+                "  ·  " + (folders.size - 1) + " folders"
+        val cont = if (prefs.getBoolean("show_continue", true)) continueItems() else emptyList()
+
+        val header = HomeHeaderAdapter(stats, cont, showThumbs(),
+            onPlay = { playContinue(it) },
+            onMore = { showContinueSheet(it) })
+        val folderAdapter = FolderAdapter(folders) {
+            currentFolder = it.key
+            render()
+        }
+        recycler.layoutManager = LinearLayoutManager(this)
+        recycler.adapter = ConcatAdapter(header, folderAdapter)
+    }
+
     private fun showVideos(title: String, list: List<VideoItem>, back: Boolean) {
         toolbar.title = title
-        if (back) toolbar.setNavigationIcon(R.drawable.ic_back) else toolbar.navigationIcon = null
+        toolbar.subtitle = resources.getQuantityString(R.plurals.videos, list.size, list.size)
+        if (back) {
+            toolbar.setNavigationIcon(R.drawable.ic_back)
+        } else toolbar.navigationIcon = null
+
         val sorted = sortList(list)
-        recycler.adapter = VideoAdapter(sorted, prefs) { pos -> play(sorted, pos) }
+        val grid = isGrid()
+        recycler.layoutManager = if (grid) {
+            val wDp = resources.configuration.screenWidthDp
+            GridLayoutManager(this, (wDp / 180).coerceAtLeast(2))
+        } else LinearLayoutManager(this)
+        if (grid) recycler.setPadding(dp(6), dp(4), dp(6), dp(24))
+        else recycler.setPadding(0, 0, 0, dp(24))
+
+        recycler.adapter = VideoAdapter(sorted, prefs, grid, showThumbs(),
+            onClick = { pos -> play(sorted, pos) },
+            onMore = { showVideoSheet(it, sorted) })
     }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun sortList(list: List<VideoItem>): List<VideoItem> =
         when (prefs.getInt("sort", 0)) {
@@ -287,12 +424,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun showEmpty(msg: String, showButton: Boolean) {
         mainLoading.visibility = View.GONE
-        recycler.visibility = View.GONE
+        swipe.isRefreshing = false
         empty.visibility = View.VISIBLE
         emptyText.text = msg
         emptyBtn.visibility = if (showButton) View.VISIBLE else View.GONE
+        if (showButton || allVideos.isEmpty()) recycler.visibility = View.GONE
     }
 
+    // =====================================================================
+    // Play
     private fun play(list: List<VideoItem>, pos: Int) {
         if (pos < 0 || pos >= list.size) return
         PlayerActivity.start(
@@ -303,8 +443,92 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun playContinue(c: ContinueItem) {
+        val v = c.video
+        if (v != null) {
+            val list = sortList(allVideos.filter { it.folder == v.folder })
+            val idx = list.indexOfFirst { it.src == v.src }
+            if (idx >= 0) {
+                play(list, idx)
+                return
+            }
+        }
+        PlayerActivity.start(this, arrayListOf(c.src), arrayListOf(c.title), 0)
+    }
+
+    // =====================================================================
+    // Bottom sheet (long-press / ⋮)
+    private fun showVideoSheet(v: VideoItem, list: List<VideoItem>) {
+        val q = Ui.quality(v.width, v.height)
+        val details = buildString {
+            append("Format: ").append(Fmt.ext(v.name))
+            if (v.width > 0) append("  ·  ").append(if (q.isNotEmpty()) "$q " else "")
+                .append("(").append(v.width).append("×").append(v.height).append(")")
+            append("\nSize: ").append(Fmt.size(v.size))
+            if (v.duration > 0) append("   Length: ").append(Fmt.time(v.duration))
+            if (v.date > 0) append("\nAdded: ").append(DateFormat.getMediumDateFormat(this@MainActivity).format(Date(v.date * 1000)))
+            append("\n").append(if (v.src.startsWith("/")) v.src else v.folder)
+        }
+        showSheet(v.name, details, v.src, v.contentUri) { fromStart ->
+            if (fromStart) prefs.edit().remove("pos_${v.src}").apply()
+            play(list, list.indexOf(v))
+        }
+    }
+
+    private fun showContinueSheet(c: ContinueItem) {
+        val details = "Ruka hua: " + Fmt.time(c.pos) + " / " + Fmt.time(c.len) +
+                "\n" + (if (c.src.startsWith("/")) c.src else c.video?.folder ?: c.src)
+        val shareUri = c.video?.contentUri ?: if (c.src.startsWith("content://")) Uri.parse(c.src) else null
+        showSheet(c.title, details, c.src, shareUri) { fromStart ->
+            if (fromStart) prefs.edit().remove("pos_${c.src}").apply()
+            playContinue(c)
+        }
+    }
+
+    private fun showSheet(title: String, details: String, src: String, shareUri: Uri?, onPlay: (Boolean) -> Unit) {
+        val d = BottomSheetDialog(this)
+        val v = LayoutInflater.from(this).inflate(R.layout.sheet_video, null, false)
+        v.findViewById<TextView>(R.id.sheet_title).text = title
+        v.findViewById<TextView>(R.id.sheet_details).text = details
+        v.findViewById<View>(R.id.row_play).setOnClickListener { d.dismiss(); onPlay(false) }
+
+        val hasPos = prefs.contains("pos_$src")
+        val restart = v.findViewById<View>(R.id.row_restart)
+        restart.visibility = if (hasPos) View.VISIBLE else View.GONE
+        restart.setOnClickListener { d.dismiss(); onPlay(true) }
+
+        val share = v.findViewById<View>(R.id.row_share)
+        share.visibility = if (shareUri != null) View.VISIBLE else View.GONE
+        share.setOnClickListener {
+            d.dismiss()
+            if (shareUri != null) {
+                val i = Intent(Intent.ACTION_SEND)
+                    .setType("video/*")
+                    .putExtra(Intent.EXTRA_STREAM, shareUri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                try {
+                    startActivity(Intent.createChooser(i, getString(R.string.share)))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        val forget = v.findViewById<View>(R.id.row_forget)
+        forget.visibility = if (hasPos) View.VISIBLE else View.GONE
+        forget.setOnClickListener {
+            d.dismiss()
+            prefs.edit().remove("pos_$src").remove("time_$src").apply()
+            if (currentFolder == null && query.isBlank()) render() else recycler.adapter?.notifyDataSetChanged()
+        }
+
+        d.setContentView(v)
+        d.show()
+    }
+
+    // =====================================================================
+    // Dialogs
     private fun showSortDialog() {
-        val items = arrayOf("Name (A–Z)", "Date (newest)", "Size (largest)", "Length (longest)")
+        val items = arrayOf("Name (A–Z)", "Date (naye pehle)", "Size (bade pehle)", "Length (lambe pehle)")
         AlertDialog.Builder(this)
             .setTitle(R.string.sort)
             .setSingleChoiceItems(items, prefs.getInt("sort", 0)) { d, which ->
@@ -363,6 +587,72 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+// =========================================================================
+// Adapters
+
+class HomeHeaderAdapter(
+    private val stats: String,
+    private val items: List<ContinueItem>,
+    private val showThumbs: Boolean,
+    private val onPlay: (ContinueItem) -> Unit,
+    private val onMore: (ContinueItem) -> Unit
+) : RecyclerView.Adapter<HomeHeaderAdapter.VH>() {
+
+    class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val stats: TextView = v.findViewById(R.id.stats)
+        val box: View = v.findViewById(R.id.continue_box)
+        val list: RecyclerView = v.findViewById(R.id.continue_list)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val vh = VH(LayoutInflater.from(parent.context).inflate(R.layout.header_home, parent, false))
+        vh.list.layoutManager = LinearLayoutManager(parent.context, LinearLayoutManager.HORIZONTAL, false)
+        return vh
+    }
+
+    override fun getItemCount(): Int = 1
+
+    override fun onBindViewHolder(h: VH, position: Int) {
+        h.stats.text = stats
+        h.box.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        h.list.adapter = ContinueAdapter(items, showThumbs, onPlay, onMore)
+    }
+}
+
+class ContinueAdapter(
+    private val items: List<ContinueItem>,
+    private val showThumbs: Boolean,
+    private val onPlay: (ContinueItem) -> Unit,
+    private val onMore: (ContinueItem) -> Unit
+) : RecyclerView.Adapter<ContinueAdapter.VH>() {
+
+    class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val thumb: ImageView = v.findViewById(R.id.thumb)
+        val dur: TextView = v.findViewById(R.id.dur)
+        val title: TextView = v.findViewById(R.id.title)
+        val info: TextView = v.findViewById(R.id.info)
+        val progress: ProgressBar = v.findViewById(R.id.progress)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_continue, parent, false))
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(h: VH, position: Int) {
+        val c = items[position]
+        h.title.text = c.title
+        h.dur.text = Fmt.time(c.len)
+        h.info.text = Fmt.time(c.len - c.pos) + " baaki"
+        h.progress.visibility = View.VISIBLE
+        h.progress.max = 1000
+        h.progress.progress = (c.pos * 1000 / c.len).toInt().coerceIn(0, 1000)
+        Ui.loadThumb(h.thumb, c.thumb, showThumbs)
+        h.itemView.setOnClickListener { onPlay(c) }
+        h.itemView.setOnLongClickListener { onMore(c); true }
+    }
+}
+
 class FolderAdapter(
     private val items: List<FolderItem>,
     private val onClick: (FolderItem) -> Unit
@@ -381,7 +671,8 @@ class FolderAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val f = items[position]
         h.name.text = f.name
-        h.count.text = h.itemView.resources.getQuantityString(R.plurals.videos, f.count, f.count)
+        val cnt = h.itemView.resources.getQuantityString(R.plurals.videos, f.count, f.count)
+        h.count.text = if (f.size > 0) cnt + "  ·  " + Fmt.size(f.size) else cnt
         h.itemView.setOnClickListener { onClick(f) }
     }
 }
@@ -389,25 +680,33 @@ class FolderAdapter(
 class VideoAdapter(
     private val items: List<VideoItem>,
     private val prefs: SharedPreferences,
-    private val onClick: (Int) -> Unit
+    private val grid: Boolean,
+    private val showThumbs: Boolean,
+    private val onClick: (Int) -> Unit,
+    private val onMore: (VideoItem) -> Unit
 ) : RecyclerView.Adapter<VideoAdapter.VH>() {
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val thumb: ImageView = v.findViewById(R.id.thumb)
         val dur: TextView = v.findViewById(R.id.dur)
+        val badge: TextView = v.findViewById(R.id.badge)
         val title: TextView = v.findViewById(R.id.title)
         val info: TextView = v.findViewById(R.id.info)
         val progress: ProgressBar = v.findViewById(R.id.progress)
+        val more: ImageButton = v.findViewById(R.id.btn_more)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_video, parent, false))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val layout = if (grid) R.layout.item_video_grid else R.layout.item_video
+        return VH(LayoutInflater.from(parent.context).inflate(layout, parent, false))
+    }
 
     override fun getItemCount(): Int = items.size
 
     override fun onBindViewHolder(h: VH, position: Int) {
         val v = items[position]
         h.title.text = v.name
+
         val len = if (v.duration > 0) v.duration else prefs.getLong("len_" + v.src, 0)
         if (len > 0) {
             h.dur.visibility = View.VISIBLE
@@ -415,8 +714,13 @@ class VideoAdapter(
         } else {
             h.dur.visibility = View.GONE
         }
-        val ext = v.name.substringAfterLast('.', "").uppercase(Locale.US)
-        h.info.text = listOf(ext, Fmt.size(v.size), v.folder).filter { it.isNotEmpty() }.joinToString("  ·  ")
+
+        val q = Ui.quality(v.width, v.height)
+        h.badge.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+        h.badge.text = q
+
+        h.info.text = if (grid) listOf(Fmt.ext(v.name), Fmt.size(v.size)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+        else listOf(Fmt.ext(v.name), Fmt.size(v.size), v.folder).filter { it.isNotEmpty() }.joinToString("  ·  ")
 
         val pos = prefs.getLong("pos_" + v.src, 0)
         if (pos > 0 && len > 0) {
@@ -427,15 +731,13 @@ class VideoAdapter(
             h.progress.visibility = View.GONE
         }
 
-        Glide.with(h.thumb)
-            .load(v.contentUri)
-            .apply(RequestOptions.frameOf(2_000_000L).centerCrop())
-            .placeholder(R.drawable.thumb_placeholder)
-            .into(h.thumb)
+        Ui.loadThumb(h.thumb, v.contentUri, showThumbs)
 
         h.itemView.setOnClickListener {
             val p = h.bindingAdapterPosition
             if (p != RecyclerView.NO_POSITION) onClick(p)
         }
+        h.itemView.setOnLongClickListener { onMore(v); true }
+        h.more.setOnClickListener { onMore(v) }
     }
 }

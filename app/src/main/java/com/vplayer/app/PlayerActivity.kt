@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -17,6 +18,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.util.Rational
 import android.view.GestureDetector
 import android.view.KeyEvent
@@ -24,6 +26,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
@@ -40,6 +44,7 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -84,6 +89,20 @@ class PlayerActivity : AppCompatActivity() {
     private var speed = 1f
     private var scaleIdx = 0
     private var sleepRunnable: Runnable? = null
+    private var ended = false
+    private var muted = false
+    private var showRemaining = false
+
+    // ---------- settings ----------
+    private var seekStep = 10_000L
+    private var resumeEnabled = true
+    private var autoNext = true
+    private var gBright = true
+    private var gVolume = true
+    private var gSeek = true
+    private var gDoubleTap = true
+    private var volumeBoost = false
+    private var rememberBright = false
 
     private val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
     private val scales = listOf(
@@ -111,10 +130,19 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnLoop: ImageButton
     private lateinit var btnUnlock: ImageButton
     private lateinit var btnSpeed: TextView
+    private lateinit var btnMute: ImageButton
+    private lateinit var txtMeta: TextView
+    private lateinit var levelBox: LinearLayout
+    private lateinit var levelIcon: ImageView
+    private lateinit var levelBar: ProgressBar
+    private lateinit var levelText: TextView
+    private lateinit var dtLeft: TextView
+    private lateinit var dtRight: TextView
 
     private val hideControlsRunnable = Runnable { hideControls() }
     private val hideInfoRunnable = Runnable { txtInfo.visibility = View.GONE }
     private val hideUnlockRunnable = Runnable { btnUnlock.visibility = View.GONE }
+    private val hideLevelRunnable = Runnable { levelBox.visibility = View.GONE }
 
     private val pickSubtitle =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -124,6 +152,7 @@ class PlayerActivity : AppCompatActivity() {
     // =====================================================================
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.applyTheme(this)
         setContentView(R.layout.activity_player)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -135,18 +164,62 @@ class PlayerActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemUi()
 
-        prefs = getSharedPreferences("vplayer", MODE_PRIVATE)
+        prefs = Ui.prefs(this)
         audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        hwDecode = prefs.getBoolean("hw", true)
-        speed = prefs.getFloat("speed", 1f)
+        loadSettings()
+        val defSpeed = prefs.getString("default_speed", "1.0")?.toFloatOrNull() ?: 1f
+        speed = if (prefs.getBoolean("remember_speed", false)) prefs.getFloat("speed", defSpeed) else defSpeed
+        requestedOrientation = when (prefs.getString("orientation", "landscape")) {
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            "auto" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        if (rememberBright) {
+            val b = prefs.getFloat("bright", -1f)
+            if (b > 0f) setBrightness(b)
+        }
 
-        libVLC = LibVLC(this, arrayListOf("--audio-time-stretch", "--http-reconnect", "-v"))
+        libVLC = createLibVlc()
         player = MediaPlayer(libVLC)
         player.setEventListener { e -> onVlcEvent(e) }
 
         bindViews()
         setupGestures()
         readIntent(intent)
+    }
+
+    private fun loadSettings() {
+        hwDecode = prefs.getBoolean("hw", true)
+        seekStep = (prefs.getString("seek_step", "10")?.toLongOrNull() ?: 10L) * 1000
+        resumeEnabled = prefs.getBoolean("resume", true)
+        autoNext = prefs.getBoolean("auto_next", true)
+        gBright = prefs.getBoolean("g_brightness", true)
+        gVolume = prefs.getBoolean("g_volume", true)
+        gSeek = prefs.getBoolean("g_seek", true)
+        gDoubleTap = prefs.getBoolean("g_doubletap", true)
+        volumeBoost = prefs.getBoolean("volume_boost", false)
+        rememberBright = prefs.getBoolean("remember_brightness", false)
+        showRemaining = prefs.getBoolean("show_remaining", false)
+    }
+
+    /** Subtitle style settings LibVLC options se lagte hain. Galat option par bhi app crash na ho. */
+    private fun createLibVlc(): LibVLC {
+        val base = arrayListOf("--audio-time-stretch", "--http-reconnect", "-v")
+        val opts = ArrayList(base)
+        opts.add("--freetype-rel-fontsize=" + (prefs.getString("sub_size", "16") ?: "16"))
+        opts.add("--freetype-color=" + (prefs.getString("sub_color", "16777215") ?: "16777215"))
+        if (prefs.getBoolean("sub_bold", false)) opts.add("--freetype-bold")
+        if (prefs.getBoolean("sub_bg", false)) {
+            opts.add("--freetype-background-opacity=160")
+            opts.add("--freetype-background-color=0")
+        }
+        val enc = prefs.getString("sub_encoding", "") ?: ""
+        if (enc.isNotEmpty()) opts.add("--subsdec-encoding=$enc")
+        return try {
+            LibVLC(this, opts)
+        } catch (e: Throwable) {
+            LibVLC(this, base)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -159,6 +232,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        loadSettings()
         player.attachViews(videoLayout, null, true, false)
         if (uris.isEmpty()) {
             finish()
@@ -217,6 +291,14 @@ class PlayerActivity : AppCompatActivity() {
         btnLoop = findViewById(R.id.btn_loop)
         btnUnlock = findViewById(R.id.btn_unlock)
         btnSpeed = findViewById(R.id.btn_speed)
+        btnMute = findViewById(R.id.btn_mute)
+        txtMeta = findViewById(R.id.txt_meta)
+        levelBox = findViewById(R.id.level_box)
+        levelIcon = findViewById(R.id.level_icon)
+        levelBar = findViewById(R.id.level_bar)
+        levelText = findViewById(R.id.level_text)
+        dtLeft = findViewById(R.id.dt_left)
+        dtRight = findViewById(R.id.dt_right)
 
         ViewCompat.setOnApplyWindowInsetsListener(controls) { v, insets ->
             val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.systemBars())
@@ -226,8 +308,14 @@ class PlayerActivity : AppCompatActivity() {
 
         click(R.id.btn_back) { finish() }
         click(R.id.btn_play) { togglePlay() }
-        click(R.id.btn_rew) { seekBy(-10_000) }
-        click(R.id.btn_fwd) { seekBy(10_000) }
+        click(R.id.btn_rew) { seekBy(-seekStep) }
+        click(R.id.btn_fwd) { seekBy(seekStep) }
+        click(R.id.btn_mute) { toggleMute() }
+        click(R.id.txt_dur) {
+            showRemaining = !showRemaining
+            prefs.edit().putBoolean("show_remaining", showRemaining).apply()
+            updateTimes(player.time)
+        }
         click(R.id.btn_prev) { prev() }
         click(R.id.btn_next) { next() }
         click(R.id.btn_audio) { chooseAudioTrack() }
@@ -322,6 +410,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun playCurrent(startMs: Long) {
         if (uris.isEmpty()) return
+        ended = false
         val src = uris[index]
         txtTitle.text = titles.getOrNull(index) ?: ""
         length = 0
@@ -343,7 +432,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         media.setHWDecoderEnabled(hwDecode, false)
         media.addOption(":network-caching=1500")
-        if (startMs > 2000) media.addOption(":start-time=" + (startMs / 1000.0))
+        if (startMs > 2000 && resumeEnabled) media.addOption(":start-time=" + (startMs / 1000.0))
 
         player.setMedia(media)
         media.release()
@@ -362,7 +451,8 @@ class PlayerActivity : AppCompatActivity() {
         btnNext.alpha = if (index < uris.size - 1) 1f else 0.35f
         updatePlayIcon(true)
         showControls()
-        if (startMs > 2000) info("Resume: " + Fmt.time(startMs))
+        updateMeta()
+        if (startMs > 2000 && resumeEnabled) info("Resume: " + Fmt.time(startMs))
         hideInfoLater(1500)
     }
 
@@ -384,13 +474,13 @@ class PlayerActivity : AppCompatActivity() {
             MediaPlayer.Event.LengthChanged -> {
                 length = e.lengthChanged
                 seek.max = length.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                txtDur.text = Fmt.time(length)
+                updateTimes(player.time)
             }
             MediaPlayer.Event.TimeChanged -> {
                 if (!dragging) {
                     val t = e.timeChanged
                     seek.progress = t.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    txtPos.text = Fmt.time(t)
+                    updateTimes(t)
                 }
             }
             MediaPlayer.Event.EndReached -> handler.post { onEnded() }
@@ -406,15 +496,25 @@ class PlayerActivity : AppCompatActivity() {
         clearPosition(uris[index])
         when {
             loop -> playCurrent(0)
-            index < uris.size - 1 -> {
+            autoNext && index < uris.size - 1 -> {
                 index++
                 playCurrent(savedPosition(uris[index]))
             }
-            else -> finish()
+            autoNext -> finish()
+            else -> {
+                ended = true
+                updatePlayIcon(false)
+                locked = false
+                showControls()
+            }
         }
     }
 
     private fun togglePlay() {
+        if (ended) {
+            playCurrent(0)
+            return
+        }
         if (player.isPlaying) {
             player.pause()
             updatePlayIcon(false)
@@ -439,7 +539,7 @@ class PlayerActivity : AppCompatActivity() {
         if (length > 0) t = t.coerceAtMost(length - 500)
         player.setTime(t)
         seek.progress = t.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        txtPos.text = Fmt.time(t)
+        updateTimes(t)
     }
 
     private fun next() {
@@ -450,6 +550,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun prev() {
+        if (ended) ended = false
         if (player.time > 5000 || index == 0) {
             seekTo(0)
             return
@@ -465,6 +566,8 @@ class PlayerActivity : AppCompatActivity() {
         val key = uris[index]
         val t = player.time
         val ed = prefs.edit().putLong("len_$key", length)
+            .putLong("time_$key", System.currentTimeMillis())
+            .putString("title_$key", titles.getOrNull(index) ?: "")
         if (t > 3000 && t < length - 5000) ed.putLong("pos_$key", t) else ed.remove("pos_$key")
         ed.apply()
     }
@@ -480,7 +583,56 @@ class PlayerActivity : AppCompatActivity() {
     private fun showControls() {
         if (locked || isInPip()) return
         controls.visibility = View.VISIBLE
+        updateMeta()
         scheduleHide()
+    }
+
+    private fun updateTimes(t: Long) {
+        txtPos.text = Fmt.time(t)
+        txtDur.text = if (length <= 0) "--:--"
+        else if (showRemaining) "−" + Fmt.time(length - t) else Fmt.time(length)
+    }
+
+    private fun updateMeta() {
+        val parts = ArrayList<String>()
+        if (uris.size > 1) parts.add("${index + 1} / ${uris.size}")
+        val ext = Fmt.ext(titles.getOrNull(index) ?: "")
+        if (ext.isNotEmpty() && ext.length <= 5) parts.add(ext)
+        parts.add(DateFormat.getTimeFormat(this).format(Date()))
+        try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val b = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (b in 0..100) parts.add("Battery $b%")
+        } catch (_: Exception) {
+        }
+        if (sleepRunnable != null) parts.add("Sleep timer ON")
+        txtMeta.text = parts.joinToString("  ·  ")
+    }
+
+    private fun showLevel(icon: Int, percent: Int, max: Int) {
+        txtInfo.visibility = View.GONE
+        levelIcon.setImageResource(icon)
+        levelBar.max = max
+        levelBar.progress = percent.coerceIn(0, max)
+        levelText.text = "$percent%"
+        levelBox.visibility = View.VISIBLE
+        handler.removeCallbacks(hideLevelRunnable)
+    }
+
+    private fun flashDoubleTap(left: Boolean) {
+        val v = if (left) dtLeft else dtRight
+        v.text = (if (left) "−" else "+") + (seekStep / 1000) + "s"
+        v.animate().cancel()
+        v.alpha = 1f
+        v.animate().alpha(0f).setStartDelay(450).setDuration(250).start()
+    }
+
+    private fun toggleMute() {
+        muted = !muted
+        player.setVolume(if (muted) 0 else 100)
+        btnMute.setImageResource(if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume)
+        info(if (muted) "Mute" else "Unmute")
+        hideInfoLater()
     }
 
     private fun hideControls() {
@@ -544,7 +696,7 @@ class PlayerActivity : AppCompatActivity() {
     private var gStartTime = 0L
     private var gSeekTarget = -1L
     private var gStartBright = 0.5f
-    private var gStartVol = 0
+    private var gStartLevel = 0f
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupGestures() {
@@ -560,8 +712,8 @@ class PlayerActivity : AppCompatActivity() {
                 if (locked) return true
                 val w = gestureView.width
                 when {
-                    e.x < w / 3f -> seekBy(-10_000)
-                    e.x > w * 2 / 3f -> seekBy(10_000)
+                    gDoubleTap && e.x < w / 3f -> { seekTo(player.time - seekStep); flashDoubleTap(true) }
+                    gDoubleTap && e.x > w * 2 / 3f -> { seekTo(player.time + seekStep); flashDoubleTap(false) }
                     else -> togglePlay()
                 }
                 return true
@@ -576,14 +728,23 @@ class PlayerActivity : AppCompatActivity() {
                 val dy = e1.y - e2.y
 
                 if (mode == Mode.NONE) {
+                    // status bar / nav bar ke paas se shuru hue swipe ignore karein
+                    val edge = 40 * resources.displayMetrics.density
+                    if (e1.y < edge || e1.y > h - edge) return false
+                    if (abs(dx) < 12 && abs(dy) < 12) return false
                     mode = when {
-                        abs(dx) > abs(dy) -> Mode.SEEK
-                        e1.x < w / 2 -> Mode.BRIGHT
-                        else -> Mode.VOLUME
+                        abs(dx) > abs(dy) -> if (gSeek) Mode.SEEK else Mode.NONE
+                        e1.x < w / 2 -> if (gBright) Mode.BRIGHT else Mode.NONE
+                        else -> if (gVolume) Mode.VOLUME else Mode.NONE
                     }
+                    if (mode == Mode.NONE) return false
                     gStartTime = player.time
                     gStartBright = currentBrightness()
-                    gStartVol = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val sys = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val vlc = player.volume
+                    gStartLevel = if (volumeBoost && sys >= max && vlc > 100)
+                        max + (vlc - 100) * max / 100f else sys.toFloat()
                 }
 
                 when (mode) {
@@ -591,19 +752,40 @@ class PlayerActivity : AppCompatActivity() {
                         if (length <= 0) return true
                         gSeekTarget = (gStartTime + (dx / w * 120_000).toLong()).coerceIn(0, length)
                         val d = gSeekTarget - gStartTime
+                        levelBox.visibility = View.GONE
                         info((if (d >= 0) "+" else "−") + Fmt.time(abs(d)) + "\n" +
                                 Fmt.time(gSeekTarget) + " / " + Fmt.time(length))
                     }
                     Mode.BRIGHT -> {
                         val b = (gStartBright + dy / h).coerceIn(0.01f, 1f)
                         setBrightness(b)
-                        info("Brightness " + (b * 100).roundToInt() + "%")
+                        showLevel(R.drawable.ic_brightness, (b * 100).roundToInt(), 100)
                     }
                     Mode.VOLUME -> {
                         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                        val v = (gStartVol + dy / h * max * 1.2f).roundToInt().coerceIn(0, max)
-                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                        info("Volume " + (if (max > 0) v * 100 / max else 0) + "%")
+                        if (max <= 0) return true
+                        if (muted) {
+                            muted = false
+                            btnMute.setImageResource(R.drawable.ic_volume)
+                        }
+                        val top = if (volumeBoost) max * 2f else max.toFloat()
+                        val level = (gStartLevel + dy / h * max * 1.2f).coerceIn(0f, top)
+                        val percent: Int
+                        if (level <= max) {
+                            val sys = level.roundToInt()
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, sys, 0)
+                            player.setVolume(100)
+                            percent = sys * 100 / max
+                        } else {
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, max, 0)
+                            val vlc = 100 + ((level - max) / max * 100).roundToInt()
+                            player.setVolume(vlc)
+                            percent = vlc
+                        }
+                        showLevel(
+                            if (percent == 0) R.drawable.ic_volume_off else R.drawable.ic_volume,
+                            percent, if (volumeBoost) 200 else 100
+                        )
                     }
                     Mode.NONE -> {}
                 }
@@ -615,7 +797,14 @@ class PlayerActivity : AppCompatActivity() {
             detector.onTouchEvent(ev)
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
                 if (mode == Mode.SEEK && gSeekTarget >= 0) seekTo(gSeekTarget)
-                if (mode != Mode.NONE) hideInfoLater()
+                if (mode == Mode.BRIGHT && rememberBright) {
+                    prefs.edit().putFloat("bright", currentBrightness()).apply()
+                }
+                if (mode != Mode.NONE) {
+                    hideInfoLater()
+                    handler.removeCallbacks(hideLevelRunnable)
+                    handler.postDelayed(hideLevelRunnable, 700)
+                }
                 mode = Mode.NONE
                 gSeekTarget = -1
             }
@@ -771,7 +960,8 @@ class PlayerActivity : AppCompatActivity() {
             getString(R.string.audio_delay),
             getString(R.string.subtitle_delay),
             getString(if (hwDecode) R.string.decoder_hw else R.string.decoder_sw),
-            getString(R.string.sleep_timer)
+            getString(R.string.sleep_timer),
+            getString(R.string.settings)
         )
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
@@ -780,6 +970,7 @@ class PlayerActivity : AppCompatActivity() {
                     1 -> chooseDelay(false)
                     2 -> toggleDecoder()
                     3 -> chooseSleepTimer()
+                    4 -> startActivity(Intent(this, SettingsActivity::class.java))
                 }
             }
             .show()
@@ -827,6 +1018,7 @@ class PlayerActivity : AppCompatActivity() {
                     sleepRunnable = r
                     handler.postDelayed(r, m * 60_000L)
                     toast("Sleep timer: $m min")
+                    updateMeta()
                 } else {
                     toast("Sleep timer off")
                 }
@@ -845,10 +1037,10 @@ class PlayerActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); updatePlayIcon(true); return true }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); updatePlayIcon(false); return true }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                seekBy(10_000); return true
+                seekBy(seekStep); return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                seekBy(-10_000); return true
+                seekBy(-seekStep); return true
             }
             KeyEvent.KEYCODE_MEDIA_NEXT -> { next(); return true }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { prev(); return true }

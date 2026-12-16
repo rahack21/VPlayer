@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.VPlayer" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.VPlayer" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSecondary">@color/accent</item>
         <item name="colorAccent">@color/accent</item>
+        <item name="appBg">@color/bg</item>
+        <item name="appSurface">@color/surface</item>
+        <item name="appSurface2">@color/surface2</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
     </style>
 
     <style name="Theme.VPlayer.Player">
@@ -14,7 +19,27 @@
         <item name="android:windowFullscreen">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <!-- AMOLED pure black (sirf dark mode mein) -->
+    <style name="Amoled" parent="">
+        <item name="appBg">#000000</item>
+        <item name="appSurface">#121214</item>
+        <item name="appSurface2">#1E1F23</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+
+    <!-- Accent colour overlays -->
+    <style name="Accent.Orange" parent=""><item name="colorPrimary">@color/accent</item><item name="colorSecondary">@color/accent</item><item name="colorAccent">@color/accent</item></style>
+    <style name="Accent.Blue" parent=""><item name="colorPrimary">@color/accent_blue</item><item name="colorSecondary">@color/accent_blue</item><item name="colorAccent">@color/accent_blue</item></style>
+    <style name="Accent.Green" parent=""><item name="colorPrimary">@color/accent_green</item><item name="colorSecondary">@color/accent_green</item><item name="colorAccent">@color/accent_green</item></style>
+    <style name="Accent.Pink" parent=""><item name="colorPrimary">@color/accent_pink</item><item name="colorSecondary">@color/accent_pink</item><item name="colorAccent">@color/accent_pink</item></style>
+    <style name="Accent.Purple" parent=""><item name="colorPrimary">@color/accent_purple</item><item name="colorSecondary">@color/accent_purple</item><item name="colorAccent">@color/accent_purple</item></style>
+    <style name="Accent.Red" parent=""><item name="colorPrimary">@color/accent_red</item><item name="colorSecondary">@color/accent_red</item><item name="colorAccent">@color/accent_red</item></style>
+    <style name="Accent.Teal" parent=""><item name="colorPrimary">@color/accent_teal</item><item name="colorSecondary">@color/accent_teal</item><item name="colorAccent">@color/accent_teal</item></style>
 
     <style name="IconBtn">
         <item name="android:layout_width">48dp</item>
@@ -22,5 +47,30 @@
         <item name="android:padding">12dp</item>
         <item name="android:scaleType">fitCenter</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+    </style>
+
+    <style name="SheetRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">52dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:drawablePadding">20dp</item>
+        <item name="android:drawableTint">?attr/colorPrimary</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+    </style>
+
+    <style name="SectionLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:paddingTop">18dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
     </style>
 </resources>

@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0E0F13</color>
-    <color name="surface">#1B1D24</color>
+    <!-- Light theme -->
+    <color name="bg">#F5F6F8</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface2">#E9EBF0</color>
+    <color name="text">#15161A</color>
+    <color name="sub">#5F636D</color>
+    <color name="divider">#1F000000</color>
+
+    <!-- Accent options -->
     <color name="accent">#FF5A1F</color>
-    <color name="text">#ECEDEF</color>
-    <color name="sub">#9A9CA3</color>
+    <color name="accent_blue">#2F7BFF</color>
+    <color name="accent_green">#18B75A</color>
+    <color name="accent_pink">#FF3D7F</color>
+    <color name="accent_purple">#8B5CF6</color>
+    <color name="accent_red">#E53935</color>
+    <color name="accent_teal">#0FB5A6</color>
 </resources>

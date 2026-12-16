@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="appBg" format="color" />
+    <attr name="appSurface" format="color" />
+    <attr name="appSurface2" format="color" />
+</resources>

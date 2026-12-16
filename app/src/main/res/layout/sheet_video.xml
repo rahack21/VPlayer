@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="16dp">
+
+    <TextView
+        android:id="@+id/sheet_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="20dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="20dp"
+        android:textColor="@color/text"
+        android:textSize="17sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/sheet_details"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:lineSpacingExtra="3dp"
+        android:paddingStart="20dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="12dp"
+        android:textColor="@color/sub"
+        android:textIsSelectable="true"
+        android:textSize="13sp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginBottom="4dp"
+        android:background="@color/divider" />
+
+    <TextView android:id="@+id/row_play" style="@style/SheetRow" android:drawableStart="@drawable/ic_play" android:text="@string/play" />
+    <TextView android:id="@+id/row_restart" style="@style/SheetRow" android:drawableStart="@drawable/ic_replay" android:text="@string/play_from_start" />
+    <TextView android:id="@+id/row_share" style="@style/SheetRow" android:drawableStart="@drawable/ic_share" android:text="@string/share" />
+    <TextView android:id="@+id/row_forget" style="@style/SheetRow" android:drawableStart="@drawable/ic_history" android:text="@string/remove_history" />
+</LinearLayout>
