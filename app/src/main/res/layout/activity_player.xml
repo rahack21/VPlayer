@@ -134,7 +134,7 @@
             android:paddingEnd="6dp"
             android:paddingBottom="28dp">
 
-            <ImageButton android:id="@+id/btn_back" style="@style/IconBtn" android:contentDescription="Back" android:src="@drawable/ic_back" />
+            <ImageButton android:id="@+id/btn_back" style="@style/PlayerBtn" android:contentDescription="Back" android:src="@drawable/ic_back" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -163,9 +163,9 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <ImageButton android:id="@+id/btn_audio" style="@style/IconBtn" android:contentDescription="@string/audio_track" android:src="@drawable/ic_audio" />
-            <ImageButton android:id="@+id/btn_sub" style="@style/IconBtn" android:contentDescription="@string/subtitles" android:src="@drawable/ic_subtitles" />
-            <ImageButton android:id="@+id/btn_more" style="@style/IconBtn" android:contentDescription="@string/more" android:src="@drawable/ic_more" />
+            <ImageButton android:id="@+id/btn_audio" style="@style/PlayerBtn" android:contentDescription="@string/audio_track" android:src="@drawable/ic_audio" />
+            <ImageButton android:id="@+id/btn_sub" style="@style/PlayerBtn" android:contentDescription="@string/subtitles" android:src="@drawable/ic_subtitles" />
+            <ImageButton android:id="@+id/btn_more" style="@style/PlayerBtn" android:contentDescription="@string/more" android:src="@drawable/ic_more" />
         </LinearLayout>
 
         <!-- Center -->
@@ -176,8 +176,8 @@
             android:gravity="center"
             android:orientation="horizontal">
 
-            <ImageButton android:id="@+id/btn_prev" style="@style/IconBtn" android:layout_width="52dp" android:layout_height="52dp" android:layout_marginEnd="10dp" android:contentDescription="Previous" android:src="@drawable/ic_skip_prev" />
-            <ImageButton android:id="@+id/btn_rew" style="@style/IconBtn" android:layout_width="56dp" android:layout_height="56dp" android:layout_marginEnd="18dp" android:contentDescription="Rewind" android:src="@drawable/ic_rewind" />
+            <ImageButton android:id="@+id/btn_prev" style="@style/PlayerBtn" android:layout_width="52dp" android:layout_height="52dp" android:layout_marginEnd="10dp" android:contentDescription="Previous" android:src="@drawable/ic_skip_prev" />
+            <ImageButton android:id="@+id/btn_rew" style="@style/PlayerBtn" android:layout_width="56dp" android:layout_height="56dp" android:layout_marginEnd="18dp" android:contentDescription="Rewind" android:src="@drawable/ic_rewind" />
             <ImageButton
                 android:id="@+id/btn_play"
                 android:layout_width="76dp"
@@ -188,8 +188,8 @@
                 android:padding="20dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_pause" />
-            <ImageButton android:id="@+id/btn_fwd" style="@style/IconBtn" android:layout_width="56dp" android:layout_height="56dp" android:layout_marginStart="18dp" android:contentDescription="Forward" android:src="@drawable/ic_forward" />
-            <ImageButton android:id="@+id/btn_next" style="@style/IconBtn" android:layout_width="52dp" android:layout_height="52dp" android:layout_marginStart="10dp" android:contentDescription="Next" android:src="@drawable/ic_skip_next" />
+            <ImageButton android:id="@+id/btn_fwd" style="@style/PlayerBtn" android:layout_width="56dp" android:layout_height="56dp" android:layout_marginStart="18dp" android:contentDescription="Forward" android:src="@drawable/ic_forward" />
+            <ImageButton android:id="@+id/btn_next" style="@style/PlayerBtn" android:layout_width="52dp" android:layout_height="52dp" android:layout_marginStart="10dp" android:contentDescription="Next" android:src="@drawable/ic_skip_next" />
         </LinearLayout>
 
         <!-- Bottom -->
@@ -215,6 +215,7 @@
 
                 <SeekBar
                     android:id="@+id/seek"
+                    android:background="@drawable/bg_text_btn"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -226,7 +227,7 @@
                     android:progressTint="?attr/colorPrimary"
                     android:thumbTint="?attr/colorPrimary" />
 
-                <TextView android:id="@+id/txt_dur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="?attr/selectableItemBackground" android:gravity="end" android:minWidth="44dp" android:padding="4dp" android:text="--:--" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" />
+                <TextView android:id="@+id/txt_dur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_text_btn" android:focusable="true" android:gravity="end" android:minWidth="44dp" android:padding="4dp" android:text="--:--" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
@@ -235,15 +236,16 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <ImageButton android:id="@+id/btn_lock" style="@style/IconBtn" android:contentDescription="Lock" android:src="@drawable/ic_lock" />
-                <ImageButton android:id="@+id/btn_aspect" style="@style/IconBtn" android:contentDescription="Aspect ratio" android:src="@drawable/ic_aspect" />
-                <ImageButton android:id="@+id/btn_rotate" style="@style/IconBtn" android:contentDescription="Rotate" android:src="@drawable/ic_rotate" />
-                <ImageButton android:id="@+id/btn_mute" style="@style/IconBtn" android:contentDescription="Mute" android:src="@drawable/ic_volume" />
+                <ImageButton android:id="@+id/btn_lock" style="@style/PlayerBtn" android:contentDescription="Lock" android:src="@drawable/ic_lock" />
+                <ImageButton android:id="@+id/btn_aspect" style="@style/PlayerBtn" android:contentDescription="Aspect ratio" android:src="@drawable/ic_aspect" />
+                <ImageButton android:id="@+id/btn_rotate" style="@style/PlayerBtn" android:contentDescription="Rotate" android:src="@drawable/ic_rotate" />
+                <ImageButton android:id="@+id/btn_mute" style="@style/PlayerBtn" android:contentDescription="Mute" android:src="@drawable/ic_volume" />
 
                 <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
 
                 <TextView
                     android:id="@+id/btn_zoom"
+                    android:focusable="true"
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
                     android:layout_marginEnd="8dp"
@@ -260,6 +262,7 @@
 
                 <TextView
                     android:id="@+id/btn_speed"
+                    android:focusable="true"
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
                     android:layout_marginEnd="4dp"
@@ -272,8 +275,8 @@
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:textStyle="bold" />
-                <ImageButton android:id="@+id/btn_loop" style="@style/IconBtn" android:alpha="0.5" android:contentDescription="Repeat" android:src="@drawable/ic_repeat" />
-                <ImageButton android:id="@+id/btn_pip" style="@style/IconBtn" android:contentDescription="Picture in picture" android:src="@drawable/ic_pip" />
+                <ImageButton android:id="@+id/btn_loop" style="@style/PlayerBtn" android:alpha="0.5" android:contentDescription="Repeat" android:src="@drawable/ic_repeat" />
+                <ImageButton android:id="@+id/btn_pip" style="@style/PlayerBtn" android:contentDescription="Picture in picture" android:src="@drawable/ic_pip" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

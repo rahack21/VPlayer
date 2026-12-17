@@ -42,6 +42,7 @@
     <string name="locked">Screen locked</string>
     <string name="more">More</string>
     <string name="history_cleared">Watch history cleared</string>
+    <string name="no_picker">No file picker on this device. Videos from USB drives and storage appear in the library.</string>
     <string name="cache_cleared">Thumbnail cache cleared</string>
     <plurals name="videos">
         <item quantity="one">%d video</item>

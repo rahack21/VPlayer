@@ -116,6 +116,8 @@ class MainActivity : AppCompatActivity() {
     private var query = ""
     private var loadedOnce = false
     private var themeStamp = 0L
+    private var isTv = false
+    private var lastScreen = ""
 
     private val permission: String
         get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
@@ -144,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         prefs = Ui.prefs(this)
         themeStamp = Ui.themeStamp(this)
+        isTv = Ui.isTv(this)
 
         toolbar = findViewById(R.id.toolbar)
         swipe = findViewById(R.id.swipe)
@@ -172,6 +175,7 @@ class MainActivity : AppCompatActivity() {
 
         swipe.setColorSchemeColors(themeColor(androidx.appcompat.R.attr.colorPrimary))
         swipe.setOnChildScrollUpCallback { _, _ -> recycler.canScrollVertically(-1) }
+        swipe.isEnabled = !isTv   // no pull-to-refresh with a remote (use Menu → Refresh)
         swipe.setOnRefreshListener {
             if (hasPermission()) loadVideos() else {
                 swipe.isRefreshing = false
@@ -229,7 +233,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun onMenu(item: MenuItem): Boolean {
         when (item.itemId) {
-            R.id.action_open -> openDoc.launch(arrayOf("video/*", "application/octet-stream", "application/x-matroska"))
+            R.id.action_open -> try {
+                openDoc.launch(arrayOf("video/*", "application/octet-stream", "application/x-matroska"))
+            } catch (e: Exception) {
+                // Many TVs have no system file picker
+                Toast.makeText(this, R.string.no_picker, Toast.LENGTH_LONG).show()
+            }
             R.id.action_settings -> startActivity(Intent(this, SettingsActivity::class.java))
             R.id.action_layout -> {
                 prefs.edit().putString("library_layout", if (isGrid()) "list" else "grid").apply()
@@ -388,7 +397,9 @@ class MainActivity : AppCompatActivity() {
             render()
         }
         recycler.layoutManager = LinearLayoutManager(this)
+        recycler.setPadding(if (isTv) dp(24) else 0, 0, if (isTv) dp(24) else 0, dp(24))
         recycler.adapter = ConcatAdapter(header, folderAdapter)
+        focusFirst("home")
     }
 
     private fun showVideos(title: String, list: List<VideoItem>, back: Boolean) {
@@ -404,12 +415,21 @@ class MainActivity : AppCompatActivity() {
             val wDp = resources.configuration.screenWidthDp
             GridLayoutManager(this, (wDp / 180).coerceAtLeast(2))
         } else LinearLayoutManager(this)
-        if (grid) recycler.setPadding(dp(6), dp(4), dp(6), dp(24))
-        else recycler.setPadding(0, 0, 0, dp(24))
+        val side = if (isTv) dp(28) else if (grid) dp(6) else 0
+        recycler.setPadding(side, if (grid) dp(4) else 0, side, dp(24))
 
         recycler.adapter = VideoAdapter(sorted, prefs, grid, showThumbs(),
             onClick = { pos -> play(sorted, pos) },
             onMore = { showVideoSheet(it, sorted) })
+        focusFirst("videos:" + title + ":" + grid)
+    }
+
+    /** On TV, put the remote's focus on the first item whenever a new screen opens. */
+    private fun focusFirst(screen: String) {
+        if (!isTv || screen == lastScreen) return
+        lastScreen = screen
+        recycler.scrollToPosition(0)
+        recycler.post { recycler.requestFocus() }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -636,6 +656,7 @@ class ContinueAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
         VH(LayoutInflater.from(parent.context).inflate(R.layout.item_continue, parent, false))
+            .also { Ui.focusEffect(it.itemView) }
 
     override fun getItemCount(): Int = items.size
 
@@ -665,6 +686,7 @@ class FolderAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
         VH(LayoutInflater.from(parent.context).inflate(R.layout.item_folder, parent, false))
+            .also { Ui.focusEffect(it.itemView, 1.02f) }
 
     override fun getItemCount(): Int = items.size
 
@@ -698,7 +720,9 @@ class VideoAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val layout = if (grid) R.layout.item_video_grid else R.layout.item_video
-        return VH(LayoutInflater.from(parent.context).inflate(layout, parent, false))
+        val vh = VH(LayoutInflater.from(parent.context).inflate(layout, parent, false))
+        if (grid) Ui.focusEffect(vh.itemView)
+        return vh
     }
 
     override fun getItemCount(): Int = items.size

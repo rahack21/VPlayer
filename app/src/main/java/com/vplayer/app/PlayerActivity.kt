@@ -34,6 +34,7 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -104,6 +105,14 @@ class PlayerActivity : AppCompatActivity() {
     private var gSeek = true
     private var gDoubleTap = true
     private var gZoom = true
+    private var isTv = false
+    private var keySeeking = false
+    private var keySeekTarget = 0L
+    private val keySeekRunnable = Runnable {
+        keySeeking = false
+        seekTo(keySeekTarget)
+        hideInfoLater()
+    }
     private var volumeBoost = false
     private var rememberBright = false
 
@@ -171,6 +180,7 @@ class PlayerActivity : AppCompatActivity() {
         hideSystemUi()
 
         prefs = Ui.prefs(this)
+        isTv = Ui.isTv(this)
         audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         loadSettings()
         val defSpeed = prefs.getString("default_speed", "1.0")?.toFloatOrNull() ?: 1f
@@ -191,6 +201,13 @@ class PlayerActivity : AppCompatActivity() {
 
         bindViews()
         setupGestures()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                // On TV the first Back closes the on-screen controls, the next one exits
+                if (isTv && !locked && controls.visibility == View.VISIBLE) hideControls()
+                else finish()
+            }
+        })
         readIntent(intent)
     }
 
@@ -206,6 +223,7 @@ class PlayerActivity : AppCompatActivity() {
         gZoom = prefs.getBoolean("g_zoom", true)
         volumeBoost = prefs.getBoolean("volume_boost", false)
         rememberBright = prefs.getBoolean("remember_brightness", false)
+        if (::seek.isInitialized) seek.keyProgressIncrement = seekStep.toInt()
         showRemaining = prefs.getBoolean("show_remaining", false)
     }
 
@@ -319,8 +337,11 @@ class PlayerActivity : AppCompatActivity() {
         val unlockMargin = (btnUnlock.layoutParams as FrameLayout.LayoutParams).marginStart
         ViewCompat.setOnApplyWindowInsetsListener(controls) { _, insets ->
             val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.systemBars())
-            topBar.setPadding(tp[0] + c.left, tp[1] + c.top, tp[2] + c.right, tp[3])
-            bottomBar.setPadding(bp[0] + c.left, bp[1], bp[2] + c.right, bp[3] + c.bottom)
+            // TVs can cut off the screen edges (overscan): keep controls inside the safe area
+            val sx = if (isTv) (32 * resources.displayMetrics.density).toInt() else 0
+            val sy = if (isTv) (18 * resources.displayMetrics.density).toInt() else 0
+            topBar.setPadding(tp[0] + c.left + sx, tp[1] + c.top + sy, tp[2] + c.right + sx, tp[3])
+            bottomBar.setPadding(bp[0] + c.left + sx, bp[1], bp[2] + c.right + sx, bp[3] + c.bottom + sy)
             val lp = btnUnlock.layoutParams as FrameLayout.LayoutParams
             lp.marginStart = unlockMargin + c.left
             btnUnlock.layoutParams = lp
@@ -351,12 +372,20 @@ class PlayerActivity : AppCompatActivity() {
         btnUnlock.setOnClickListener { unlock() }
 
         btnSpeed.text = speedLabel(speed)
+        seek.keyProgressIncrement = 10_000
 
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
                     txtPos.text = Fmt.time(progress.toLong())
                     info(Fmt.time(progress.toLong()) + " / " + Fmt.time(length))
+                    if (!dragging) {
+                        // Changed with the remote's left/right keys
+                        keySeeking = true
+                        keySeekTarget = progress.toLong()
+                        handler.removeCallbacks(keySeekRunnable)
+                        handler.postDelayed(keySeekRunnable, 400)
+                    }
                 }
             }
 
@@ -473,6 +502,7 @@ class PlayerActivity : AppCompatActivity() {
         updatePlayIcon(true)
         showControls()
         updateMeta()
+        if (isTv) btnPlay.requestFocus()
         if (startMs > 2000 && resumeEnabled) info("Resume: " + Fmt.time(startMs))
         hideInfoLater(1500)
     }
@@ -498,7 +528,7 @@ class PlayerActivity : AppCompatActivity() {
                 updateTimes(player.time)
             }
             MediaPlayer.Event.TimeChanged -> {
-                if (!dragging) {
+                if (!dragging && !keySeeking) {
                     val t = e.timeChanged
                     seek.progress = t.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                     updateTimes(t)
@@ -667,7 +697,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun scheduleHide() {
         handler.removeCallbacks(hideControlsRunnable)
-        if (player.isPlaying && !dragging) handler.postDelayed(hideControlsRunnable, 3500)
+        if (player.isPlaying && !dragging) handler.postDelayed(hideControlsRunnable, if (isTv) 5000L else 3500L)
     }
 
     private fun lock() {
@@ -1051,7 +1081,11 @@ class PlayerActivity : AppCompatActivity() {
                 if (which < tracks.size) {
                     player.setSpuTrack(tracks[which].id)
                 } else {
-                    pickSubtitle.launch(arrayOf("*/*"))
+                    try {
+                        pickSubtitle.launch(arrayOf("*/*"))
+                    } catch (e: Exception) {
+                        toast(getString(R.string.no_picker))
+                    }
                 }
             }
             .show()
@@ -1147,23 +1181,85 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     // =====================================================================
-    // Keyboard / TV remote / Bluetooth headset
+    // TV remote / keyboard / Bluetooth headset
+    //
+    // Controls hidden:  ◀ ▶ seek (hold = faster), OK = play/pause, ▲ ▼ = show controls
+    // Controls shown:   arrows move between buttons, OK presses, Back hides the controls
+    private fun showControlsFocused() {
+        if (locked) return
+        showControls()
+        btnPlay.requestFocus()
+    }
+
+    private fun holdStep(e: KeyEvent): Long = seekStep * when {
+        e.repeatCount > 24 -> 6
+        e.repeatCount > 10 -> 3
+        else -> 1
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN && !isInPip()) {
+            val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+            val isArrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                    code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+
+            if (locked) {
+                if (code == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+                if (isOk && btnUnlock.visibility == View.VISIBLE && btnUnlock.isFocused) {
+                    return super.dispatchKeyEvent(event)
+                }
+                if (isOk || isArrow) {
+                    flashUnlock()
+                    btnUnlock.requestFocus()
+                    return true
+                }
+            } else if (controls.visibility != View.VISIBLE) {
+                when (code) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        seekBy(-holdStep(event)); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        seekBy(holdStep(event)); return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> {
+                        showControlsFocused(); return true
+                    }
+                }
+                if (isOk || code == KeyEvent.KEYCODE_SPACE) {
+                    if (event.repeatCount == 0) {
+                        togglePlay()
+                        showControlsFocused()
+                    }
+                    return true
+                }
+            } else {
+                // Any key while the controls are open keeps them open
+                scheduleHide()
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_HEADSETHOOK -> {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_SPACE -> {
                 togglePlay(); showControls(); return true
             }
-            KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); updatePlayIcon(true); return true }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); updatePlayIcon(false); return true }
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                seekBy(seekStep); return true
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (ended) playCurrent(0) else player.play()
+                updatePlayIcon(true); return true
             }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                seekBy(-seekStep); return true
-            }
-            KeyEvent.KEYCODE_MEDIA_NEXT -> { next(); return true }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { prev(); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); updatePlayIcon(false); showControls(); return true }
+            KeyEvent.KEYCODE_MEDIA_STOP -> { savePosition(); finish(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(holdStep(event)); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-holdStep(event)); return true }
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_CHANNEL_UP -> { next(); return true }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_CHANNEL_DOWN -> { prev(); return true }
+            KeyEvent.KEYCODE_CAPTIONS -> { chooseSubtitle(); return true }
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> { chooseAudioTrack(); return true }
+            KeyEvent.KEYCODE_INFO -> { showControlsFocused(); return true }
         }
         return super.onKeyDown(keyCode, event)
     }

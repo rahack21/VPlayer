@@ -2,20 +2,33 @@ package com.vplayer.app
 
 import android.app.Activity
 import android.app.Application
+import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.appcompat.app.AppCompatDelegate
 import com.bumptech.glide.Glide
 import com.bumptech.glide.request.RequestOptions
+import com.google.android.material.card.MaterialCardView
 
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
-        Ui.applyNightMode(Ui.prefs(this))
+        val p = Ui.prefs(this)
+        if (Ui.isTv(this) && !p.getBoolean("tv_defaults_set", false)) {
+            // Better defaults for a TV: big grid, no picture-in-picture on Home
+            val e = p.edit().putBoolean("tv_defaults_set", true)
+            if (!p.contains("library_layout")) e.putString("library_layout", "grid")
+            if (!p.contains("auto_pip")) e.putBoolean("auto_pip", false)
+            e.apply()
+        }
+        Ui.applyNightMode(p)
     }
 }
 
@@ -49,6 +62,39 @@ object Ui {
         val night = (a.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
         if (night && p.getBoolean("amoled", false)) a.theme.applyStyle(R.style.Amoled, true)
+    }
+
+    private var tvCache: Boolean? = null
+
+    /** Android TV / Google TV / Fire TV */
+    fun isTv(c: Context): Boolean {
+        tvCache?.let { return it }
+        val um = c.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        val tv = um?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                c.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                !c.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        tvCache = tv
+        return tv
+    }
+
+    fun colorPrimary(c: Context): Int {
+        val tv = TypedValue()
+        c.theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)
+        return tv.data
+    }
+
+    /** Remote / keyboard focus: accent border + slight zoom so you can see what is selected. */
+    fun focusEffect(v: View, scale: Float = 1.06f) {
+        val density = v.resources.displayMetrics.density
+        v.isFocusable = true
+        v.setOnFocusChangeListener { view, has ->
+            if (view is MaterialCardView) {
+                view.strokeColor = colorPrimary(view.context)
+                view.strokeWidth = if (has) (3 * density).toInt() else 0
+            }
+            view.animate().scaleX(if (has) scale else 1f).scaleY(if (has) scale else 1f)
+                .translationZ(if (has) 8 * density else 0f).setDuration(150).start()
+        }
     }
 
     fun themeStamp(c: Context): Long = prefs(c).getLong("theme_stamp", 0)

@@ -46,7 +46,11 @@
         <item name="android:layout_height">48dp</item>
         <item name="android:padding">12dp</item>
         <item name="android:scaleType">fitCenter</item>
-        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:background">@drawable/bg_icon_btn</item>
+    </style>
+
+    <style name="PlayerBtn" parent="IconBtn">
+        <item name="android:background">@drawable/bg_player_btn</item>
     </style>
 
     <style name="SheetRow">
@@ -59,7 +63,7 @@
         <item name="android:drawableTint">?attr/colorPrimary</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:textSize">16sp</item>
-        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:background">@drawable/bg_row</item>
     </style>
 
     <style name="SectionLabel">
