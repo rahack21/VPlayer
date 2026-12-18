@@ -14,8 +14,8 @@ android {
         applicationId = "com.vplayer.app"
         minSdk = 21  // Android 5.0+ (most Android TVs run 5–9)
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
     }
 
     signingConfigs {

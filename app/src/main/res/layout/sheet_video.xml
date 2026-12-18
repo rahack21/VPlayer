@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -40,3 +44,4 @@
     <TextView android:id="@+id/row_share" style="@style/SheetRow" android:drawableStart="@drawable/ic_share" android:text="@string/share" />
     <TextView android:id="@+id/row_forget" style="@style/SheetRow" android:drawableStart="@drawable/ic_history" android:text="@string/remove_history" />
 </LinearLayout>
+</androidx.core.widget.NestedScrollView>

@@ -37,6 +37,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import java.io.File
@@ -295,9 +296,7 @@ class MainActivity : AppCompatActivity() {
                         val data: String? = c.getString(iData)
                         val src = if (data != null && File(data).canRead()) data else uri.toString()
                         val name = c.getString(iName) ?: data?.substringAfterLast('/') ?: "Video"
-                        val folder = c.getString(iBucket)
-                            ?: data?.let { File(it).parentFile?.name }
-                            ?: "Other"
+                        val folder = folderLabel(c.getString(iBucket), data)
                         out.add(
                             VideoItem(
                                 name, src, uri,
@@ -542,7 +541,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         d.setContentView(v)
+        d.setOnShowListener {
+            // Open fully (TV / landscape screens are short, the options were hidden below the edge)
+            d.behavior.skipCollapsed = true
+            d.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            if (isTv) v.findViewById<View>(R.id.row_play).requestFocus()
+        }
         d.show()
+    }
+
+    /** USB drives and SD cards show up as a volume ID like "F804A0C604A08968" – give them a readable name. */
+    private fun folderLabel(bucket: String?, path: String?): String {
+        val volumeId = Regex("^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{12,16}$")
+        val name = bucket ?: path?.let { File(it).parentFile?.name } ?: return "Other"
+        if (!volumeId.matches(name)) return name
+        val label = if (path != null && path.contains("/usb", true)) "USB drive" else "USB / SD card"
+        return label + " (" + name.take(4).uppercase(Locale.US) + ")"
     }
 
     // =====================================================================
