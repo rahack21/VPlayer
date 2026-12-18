@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- ring track -->
+    <path
+        android:pathData="M54,28 A26,26 0 1 1 53.99,28"
+        android:strokeColor="#24FFFFFF"
+        android:strokeWidth="5.5" />
+    <!-- progress arc -->
+    <path
+        android:pathData="M54,28 A26,26 0 1 1 28,54"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear"
+                android:startX="30" android:startY="30" android:endX="80" android:endY="80">
+                <item android:offset="0" android:color="#FFC4A8FF" />
+                <item android:offset="1" android:color="#FF8B5CF6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- play -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M49,42.6 Q46.5,41.2 46.5,44 L46.5,64 Q46.5,66.8 49,65.4 L66,55.8 Q68.4,54 66,52.2 Z" />
+</vector>

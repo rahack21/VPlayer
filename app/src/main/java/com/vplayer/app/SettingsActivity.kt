@@ -81,8 +81,10 @@ class SettingsFragment : PreferenceFragmentCompat(),
             }
             "accent", "amoled" -> {
                 prefs.edit().putLong("theme_stamp", System.currentTimeMillis()).apply()
+                if (key == "accent") context?.let { Ui.applyLauncherIcon(it.applicationContext) }
                 activity?.recreate()
             }
+            "icon_match" -> context?.let { Ui.applyLauncherIcon(it.applicationContext) }
         }
     }
 }

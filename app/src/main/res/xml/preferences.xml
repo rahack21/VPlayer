@@ -11,6 +11,9 @@
         <ListPreference app:key="accent" app:title="Accent colour" app:defaultValue="orange"
             app:entries="@array/accent_names" app:entryValues="@array/accent_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="icon_match" app:title="Match app icon to accent colour"
+            app:summary="The home-screen icon uses the same colour as the app"
+            app:defaultValue="true" app:iconSpaceReserved="false" />
         <ListPreference app:key="library_layout" app:title="Video list layout" app:defaultValue="list"
             app:entries="@array/layout_names" app:entryValues="@array/layout_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />

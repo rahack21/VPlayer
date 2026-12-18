@@ -3,6 +3,7 @@ package com.vplayer.app
 import android.app.Activity
 import android.app.Application
 import android.app.UiModeManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.SharedPreferences
@@ -29,6 +30,8 @@ class App : Application() {
             e.apply()
         }
         Ui.applyNightMode(p)
+        // Bring the home-screen icon in line with the saved accent (e.g. after an update)
+        if (p.getString("icon_applied", "orange") != Ui.wantedIcon(p)) Ui.applyLauncherIcon(this)
     }
 }
 
@@ -95,6 +98,37 @@ object Ui {
             view.animate().scaleX(if (has) scale else 1f).scaleY(if (has) scale else 1f)
                 .translationZ(if (has) 8 * density else 0f).setDuration(150).start()
         }
+    }
+
+    private val iconColours = listOf("orange", "blue", "green", "pink", "purple", "red", "teal")
+
+    /**
+     * Switches the home-screen icon to the accent colour by enabling that colour's
+     * launcher alias and disabling the rest. The launcher may take a few seconds to refresh.
+     */
+    fun applyLauncherIcon(c: Context) {
+        val p = prefs(c)
+        val target = wantedIcon(p)
+        val pm = c.packageManager
+        fun comp(name: String) = ComponentName(c.packageName, "com.vplayer.app.Launcher" +
+                name.replaceFirstChar { it.uppercase() })
+        try {
+            // Turn the new one on first so there is never a moment with no app icon
+            pm.setComponentEnabledSetting(comp(target),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            for (n in iconColours) {
+                if (n == target) continue
+                pm.setComponentEnabledSetting(comp(n),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            }
+            p.edit().putString("icon_applied", target).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun wantedIcon(p: SharedPreferences): String {
+        val wanted = if (p.getBoolean("icon_match", true)) p.getString("accent", "orange") ?: "orange" else "orange"
+        return if (wanted in iconColours) wanted else "orange"
     }
 
     fun themeStamp(c: Context): Long = prefs(c).getLong("theme_stamp", 0)
