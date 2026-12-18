@@ -42,6 +42,10 @@
         <SwitchPreferenceCompat app:key="auto_pip" app:title="Auto picture-in-picture"
             app:summary="Keep playing in a small window when you leave the app"
             app:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference app:key="video_output" app:title="Video output" app:defaultValue="auto"
+            app:entries="@array/output_names" app:entryValues="@array/output_values"
+            app:summary="If a video plays with sound but a black screen, try SurfaceView. Applies to the next video."
+            app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat app:key="hw" app:title="Hardware decoding"
             app:summary="Turn off if a video stutters or shows green/black blocks"
             app:defaultValue="true" app:iconSpaceReserved="false" />

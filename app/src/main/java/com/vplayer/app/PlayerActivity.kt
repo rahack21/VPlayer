@@ -89,6 +89,11 @@ class PlayerActivity : AppCompatActivity() {
     private var locked = false
     private var loop = false
     private var hwDecode = true
+    private var useTextureView = false
+    private var voutCount = 0
+    private var swFallbackTried = false
+    private val swIndices = HashSet<Int>()   // videos that needed software decoding
+    private val checkVideoRunnable = Runnable { checkVideoOutput() }
     private var speed = 1f
     private var scaleIdx = 0
     private var sleepRunnable: Runnable? = null
@@ -182,6 +187,13 @@ class PlayerActivity : AppCompatActivity() {
         prefs = Ui.prefs(this)
         isTv = Ui.isTv(this)
         audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // SurfaceView is the reliable choice on TV boxes (TextureView + hardware decoding
+        // gives a black picture on many of them). TextureView is needed for pinch-zoom.
+        useTextureView = when (prefs.getString("video_output", "auto")) {
+            "texture" -> true
+            "surface" -> false
+            else -> !isTv
+        }
         loadSettings()
         val defSpeed = prefs.getString("default_speed", "1.0")?.toFloatOrNull() ?: 1f
         speed = if (prefs.getBoolean("remember_speed", false)) prefs.getFloat("speed", defSpeed) else defSpeed
@@ -220,7 +232,7 @@ class PlayerActivity : AppCompatActivity() {
         gVolume = prefs.getBoolean("g_volume", true)
         gSeek = prefs.getBoolean("g_seek", true)
         gDoubleTap = prefs.getBoolean("g_doubletap", true)
-        gZoom = prefs.getBoolean("g_zoom", true)
+        gZoom = prefs.getBoolean("g_zoom", true) && useTextureView
         volumeBoost = prefs.getBoolean("volume_boost", false)
         rememberBright = prefs.getBoolean("remember_brightness", false)
         if (::seek.isInitialized) seek.keyProgressIncrement = seekStep.toInt()
@@ -258,7 +270,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         loadSettings()
-        player.attachViews(videoLayout, null, true, true)
+        player.attachViews(videoLayout, null, true, useTextureView)
         if (uris.isEmpty()) {
             finish()
             return
@@ -480,7 +492,11 @@ class PlayerActivity : AppCompatActivity() {
             try { oldPfd?.close() } catch (_: Exception) {}
             return
         }
-        media.setHWDecoderEnabled(hwDecode, false)
+        val hw = hwDecode && index !in swIndices
+        media.setHWDecoderEnabled(hw, false)
+        voutCount = 0
+        swFallbackTried = !hw
+        handler.removeCallbacks(checkVideoRunnable)
         media.addOption(":network-caching=1500")
         if (startMs > 2000 && resumeEnabled) media.addOption(":start-time=" + (startMs / 1000.0))
 
@@ -514,6 +530,13 @@ class PlayerActivity : AppCompatActivity() {
                 updatePlayIcon(true)
                 player.setRate(speed)
                 scheduleHide()
+                if (!swFallbackTried) {
+                    handler.removeCallbacks(checkVideoRunnable)
+                    handler.postDelayed(checkVideoRunnable, 3000)
+                }
+            }
+            MediaPlayer.Event.Vout -> {
+                voutCount = e.voutCount
             }
             MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
                 updatePlayIcon(false)
@@ -1147,8 +1170,24 @@ class PlayerActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * Audio playing but no picture: the device's hardware decoder could not show this video.
+     * Restart the same video at the same spot with software decoding.
+     */
+    private fun checkVideoOutput() {
+        if (swFallbackTried || isFinishing) return
+        val hasVideo = try { player.videoTracksCount > 0 } catch (_: Exception) { false }
+        if (hasVideo && voutCount == 0 && player.isPlaying) {
+            swFallbackTried = true
+            swIndices.add(index)
+            toast(getString(R.string.sw_fallback))
+            playCurrent(player.time)
+        }
+    }
+
     private fun toggleDecoder() {
         hwDecode = !hwDecode
+        swIndices.remove(index)
         prefs.edit().putBoolean("hw", hwDecode).apply()
         info(getString(if (hwDecode) R.string.decoder_hw else R.string.decoder_sw).substringBefore(" ("))
         hideInfoLater(1500)

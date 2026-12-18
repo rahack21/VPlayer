@@ -18,6 +18,9 @@
     <string-array name="orientation_names"><item>Landscape</item><item>Portrait</item><item>Auto-rotate</item></string-array>
     <string-array name="orientation_values"><item>landscape</item><item>portrait</item><item>auto</item></string-array>
 
+    <string-array name="output_names"><item>Auto (recommended)</item><item>SurfaceView (best for TV)</item><item>TextureView (needed for pinch-zoom)</item></string-array>
+    <string-array name="output_values"><item>auto</item><item>surface</item><item>texture</item></string-array>
+
     <string-array name="sub_size_names"><item>Extra small</item><item>Small</item><item>Normal</item><item>Large</item><item>Extra large</item></string-array>
     <string-array name="sub_size_values"><item>22</item><item>19</item><item>16</item><item>13</item><item>10</item></string-array>
 
