@@ -60,7 +60,7 @@
         <item name="android:paddingStart">20dp</item>
         <item name="android:paddingEnd">20dp</item>
         <item name="android:drawablePadding">20dp</item>
-        <item name="android:drawableTint">?attr/colorPrimary</item>
+        <item name="drawableTint">?attr/colorPrimary</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:textSize">16sp</item>
         <item name="android:background">@drawable/bg_row</item>

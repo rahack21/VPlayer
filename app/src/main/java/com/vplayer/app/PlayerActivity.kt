@@ -1021,7 +1021,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun isInPip(): Boolean = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
 
     private fun enterPip() {
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+        if (Build.VERSION.SDK_INT < 26 ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             toast(getString(R.string.no_pip))
             return
         }
