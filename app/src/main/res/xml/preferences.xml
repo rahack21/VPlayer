@@ -46,8 +46,11 @@
             app:entries="@array/output_names" app:entryValues="@array/output_values"
             app:summary="If a video plays with sound but a black screen, try SurfaceView. Applies to the next video."
             app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat app:key="hw" app:title="Hardware decoding"
-            app:summary="Turn off if a video stutters or shows green/black blocks"
+        <ListPreference app:key="hw_mode" app:title="Hardware acceleration" app:defaultValue="auto"
+            app:entries="@array/hw_names" app:entryValues="@array/hw_values"
+            app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="sub_layer" app:title="Separate subtitle layer"
+            app:summary="Turn off if videos play with sound but a black screen on your TV"
             app:defaultValue="true" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 

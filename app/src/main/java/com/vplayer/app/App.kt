@@ -29,6 +29,9 @@ class App : Application() {
             if (!p.contains("auto_pip")) e.putBoolean("auto_pip", false)
             e.apply()
         }
+        if (!p.contains("hw_mode") && p.contains("hw")) {
+            p.edit().putString("hw_mode", if (p.getBoolean("hw", true)) "auto" else "off").apply()
+        }
         Ui.applyNightMode(p)
         // Bring the home-screen icon in line with the saved accent (e.g. after an update)
         if (p.getString("icon_applied", "orange") != Ui.wantedIcon(p)) Ui.applyLauncherIcon(this)

@@ -43,7 +43,15 @@
     <string name="more">More</string>
     <string name="history_cleared">Watch history cleared</string>
     <string name="no_picker">No file picker on this device. Videos from USB drives and storage appear in the library.</string>
-    <string name="sw_fallback">No picture from the hardware decoder, switched to software decoding</string>
+    <string name="sw_fallback">No picture from this decoder, trying a more compatible mode</string>
+    <string name="fix_playback">Black screen / playback problem?</string>
+    <string name="mode_full">Hardware – full (fastest)</string>
+    <string name="mode_decode">Hardware decoding + OpenGL (fixes most black screens)</string>
+    <string name="mode_software">Software decoding (slower, works everywhere)</string>
+    <string name="sub_layer_off">Turn off separate subtitle layer</string>
+    <string name="sub_layer_on">Turn on separate subtitle layer</string>
+    <string name="output_to_surface">Switch video output to SurfaceView</string>
+    <string name="output_to_texture">Switch video output to TextureView</string>
     <string name="cache_cleared">Thumbnail cache cleared</string>
     <plurals name="videos">
         <item quantity="one">%d video</item>

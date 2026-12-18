@@ -88,11 +88,14 @@ class PlayerActivity : AppCompatActivity() {
     private var dragging = false
     private var locked = false
     private var loop = false
-    private var hwDecode = true
+    private var hwDecode = true          // false only when the mode is "off"
+    private var hwMode = "auto"          // auto | full | decode | off
+    private var subLayer = true          // separate subtitle surface on top of the video
+    private var forceResume = false
+    private val levelOverride = HashMap<Int, Int>()   // per-video decoder level after an automatic fallback
     private var useTextureView = false
     private var voutCount = 0
     private var swFallbackTried = false
-    private val swIndices = HashSet<Int>()   // videos that needed software decoding
     private val checkVideoRunnable = Runnable { checkVideoOutput() }
     private var speed = 1f
     private var scaleIdx = 0
@@ -211,6 +214,7 @@ class PlayerActivity : AppCompatActivity() {
         player = MediaPlayer(libVLC)
         player.setEventListener { e -> onVlcEvent(e) }
 
+        if (savedInstanceState != null) forceResume = true
         bindViews()
         setupGestures()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -221,10 +225,13 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
         readIntent(intent)
+        savedInstanceState?.let { if (uris.isNotEmpty()) index = it.getInt("index", index).coerceIn(0, uris.size - 1) }
     }
 
     private fun loadSettings() {
-        hwDecode = prefs.getBoolean("hw", true)
+        hwMode = prefs.getString("hw_mode", "auto") ?: "auto"
+        hwDecode = hwMode != "off"
+        subLayer = prefs.getBoolean("sub_layer", true)
         seekStep = (prefs.getString("seek_step", "10")?.toLongOrNull() ?: 10L) * 1000
         resumeEnabled = prefs.getBoolean("resume", true)
         autoNext = prefs.getBoolean("auto_next", true)
@@ -270,7 +277,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         loadSettings()
-        player.attachViews(videoLayout, null, true, useTextureView)
+        player.attachViews(videoLayout, null, subLayer, useTextureView)
         if (uris.isEmpty()) {
             finish()
             return
@@ -492,13 +499,14 @@ class PlayerActivity : AppCompatActivity() {
             try { oldPfd?.close() } catch (_: Exception) {}
             return
         }
-        val hw = hwDecode && index !in swIndices
-        media.setHWDecoderEnabled(hw, false)
+        val level = levelOverride[index] ?: baseLevel()
+        applyDecoder(media, level)
         voutCount = 0
-        swFallbackTried = !hw
+        swFallbackTried = level >= 2
         handler.removeCallbacks(checkVideoRunnable)
         media.addOption(":network-caching=1500")
-        if (startMs > 2000 && resumeEnabled) media.addOption(":start-time=" + (startMs / 1000.0))
+        val doResume = startMs > 2000 && (resumeEnabled || forceResume)
+        if (doResume) media.addOption(":start-time=" + (startMs / 1000.0))
 
         player.setMedia(media)
         media.release()
@@ -519,7 +527,8 @@ class PlayerActivity : AppCompatActivity() {
         showControls()
         updateMeta()
         if (isTv) btnPlay.requestFocus()
-        if (startMs > 2000 && resumeEnabled) info("Resume: " + Fmt.time(startMs))
+        if (doResume && !forceResume) info("Resume: " + Fmt.time(startMs))
+        forceResume = false
         hideInfoLater(1500)
     }
 
@@ -1137,7 +1146,7 @@ class PlayerActivity : AppCompatActivity() {
         val items = arrayOf(
             getString(R.string.audio_delay),
             getString(R.string.subtitle_delay),
-            getString(if (hwDecode) R.string.decoder_hw else R.string.decoder_sw),
+            getString(R.string.fix_playback),
             getString(R.string.sleep_timer),
             getString(R.string.settings)
         )
@@ -1146,7 +1155,7 @@ class PlayerActivity : AppCompatActivity() {
                 when (which) {
                     0 -> chooseDelay(true)
                     1 -> chooseDelay(false)
-                    2 -> toggleDecoder()
+                    2 -> showPlaybackFix()
                     3 -> chooseSleepTimer()
                     4 -> startActivity(Intent(this, SettingsActivity::class.java))
                 }
@@ -1178,20 +1187,77 @@ class PlayerActivity : AppCompatActivity() {
         if (swFallbackTried || isFinishing) return
         val hasVideo = try { player.videoTracksCount > 0 } catch (_: Exception) { false }
         if (hasVideo && voutCount == 0 && player.isPlaying) {
-            swFallbackTried = true
-            swIndices.add(index)
+            val next = (levelOverride[index] ?: baseLevel()) + 1
+            levelOverride[index] = next.coerceAtMost(2)
             toast(getString(R.string.sw_fallback))
             playCurrent(player.time)
         }
     }
 
-    private fun toggleDecoder() {
-        hwDecode = !hwDecode
-        swIndices.remove(index)
-        prefs.edit().putBoolean("hw", hwDecode).apply()
-        info(getString(if (hwDecode) R.string.decoder_hw else R.string.decoder_sw).substringBefore(" ("))
-        hideInfoLater(1500)
-        playCurrent(player.time)
+    /** 0 = full hardware (direct rendering), 1 = hardware decoding + OpenGL display, 2 = software */
+    private fun baseLevel(): Int = when (hwMode) {
+        "full" -> 0
+        "decode" -> 1
+        "off" -> 2
+        else -> if (isTv) 1 else 0   // auto: TVs are most reliable without direct rendering
+    }
+
+    private fun applyDecoder(media: Media, level: Int) {
+        when (level) {
+            0 -> media.setHWDecoderEnabled(true, false)
+            1 -> {
+                // Same as VLC's "Decoding" acceleration: MediaCodec decodes, OpenGL draws.
+                media.setHWDecoderEnabled(true, true)
+                media.addOption(":no-mediacodec-dr")
+                media.addOption(":no-omxil-dr")
+            }
+            else -> media.setHWDecoderEnabled(false, false)
+        }
+    }
+
+    /** Player ⋮ → "Black screen / playback problem?" – switch modes live and keep the one that works. */
+    private fun showPlaybackFix() {
+        val cur = levelOverride[index] ?: baseLevel()
+        val items = arrayOf(
+            getString(R.string.mode_full) + (if (cur == 0) "  ✓" else ""),
+            getString(R.string.mode_decode) + (if (cur == 1) "  ✓" else ""),
+            getString(R.string.mode_software) + (if (cur == 2) "  ✓" else ""),
+            getString(if (subLayer) R.string.sub_layer_off else R.string.sub_layer_on),
+            getString(if (useTextureView) R.string.output_to_surface else R.string.output_to_texture)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.fix_playback)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0, 1, 2 -> {
+                        val mode = arrayOf("full", "decode", "off")[which]
+                        prefs.edit().putString("hw_mode", mode).apply()
+                        hwMode = mode
+                        hwDecode = mode != "off"
+                        levelOverride.clear()
+                        info(items[which].removeSuffix("  ✓"))
+                        hideInfoLater(1500)
+                        playCurrent(player.time)
+                    }
+                    3 -> restartWith { prefs.edit().putBoolean("sub_layer", !subLayer).apply() }
+                    4 -> restartWith {
+                        prefs.edit().putString("video_output", if (useTextureView) "surface" else "texture").apply()
+                    }
+                }
+            }
+            .show()
+    }
+
+    /** Video surface changes need a fresh screen; continue from the same spot. */
+    private fun restartWith(change: () -> Unit) {
+        change()
+        savePosition()
+        recreate()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("index", index)
     }
 
     private fun chooseSleepTimer() {
