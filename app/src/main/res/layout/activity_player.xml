@@ -10,6 +10,13 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- ExoPlayer picture (used instead of VLC for common formats on TV) -->
+    <FrameLayout
+        android:id="@+id/exo_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <View
         android:id="@+id/gesture_view"
         android:layout_width="match_parent"

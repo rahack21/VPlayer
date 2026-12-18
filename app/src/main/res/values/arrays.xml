@@ -18,6 +18,9 @@
     <string-array name="orientation_names"><item>Landscape</item><item>Portrait</item><item>Auto-rotate</item></string-array>
     <string-array name="orientation_values"><item>landscape</item><item>portrait</item><item>auto</item></string-array>
 
+    <string-array name="engine_names"><item>Auto (ExoPlayer on TV for common formats)</item><item>Always VLC (plays everything)</item><item>Prefer ExoPlayer (VLC as backup)</item></string-array>
+    <string-array name="engine_values"><item>auto</item><item>vlc</item><item>exo</item></string-array>
+
     <string-array name="hw_names"><item>Auto (recommended)</item><item>Hardware – full</item><item>Hardware decoding + OpenGL</item><item>Software</item></string-array>
     <string-array name="hw_values"><item>auto</item><item>full</item><item>decode</item><item>off</item></string-array>
 

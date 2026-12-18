@@ -46,6 +46,9 @@
             app:entries="@array/output_names" app:entryValues="@array/output_values"
             app:summary="If a video plays with sound but a black screen, try SurfaceView. Applies to the next video."
             app:iconSpaceReserved="false" />
+        <ListPreference app:key="player_engine" app:title="Player engine" app:defaultValue="auto"
+            app:entries="@array/engine_names" app:entryValues="@array/engine_values"
+            app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
         <ListPreference app:key="hw_mode" app:title="Hardware acceleration" app:defaultValue="auto"
             app:entries="@array/hw_names" app:entryValues="@array/hw_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />

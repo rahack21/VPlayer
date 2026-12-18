@@ -58,7 +58,6 @@ class PlayerActivity : AppCompatActivity() {
         private const val EXTRA_URIS = "uris"
         private const val EXTRA_TITLES = "titles"
         private const val EXTRA_INDEX = "index"
-        private const val SUBTITLE_SLAVE = 0 // IMedia.Slave.Type.Subtitle
 
         fun start(ctx: Context, uris: ArrayList<String>, titles: ArrayList<String>, index: Int) {
             val i = Intent(ctx, PlayerActivity::class.java)
@@ -70,8 +69,11 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     // ---------- engine ----------
-    private lateinit var libVLC: LibVLC
-    private lateinit var player: MediaPlayer
+    private lateinit var player: Engine            // the engine playing right now
+    private var vlcEngine: VlcEngine? = null
+    private var exoEngine: ExoEngine? = null
+    private val engineOverride = HashMap<Int, String>()   // per-video engine after a fallback / manual switch
+    private var lastTime = 0L
     private lateinit var prefs: SharedPreferences
     private lateinit var audio: AudioManager
     private val handler = Handler(Looper.getMainLooper())
@@ -80,7 +82,6 @@ class PlayerActivity : AppCompatActivity() {
     private var uris = ArrayList<String>()
     private var titles = ArrayList<String>()
     private var index = 0
-    private var pfd: ParcelFileDescriptor? = null
     private var started = false
 
     // ---------- state ----------
@@ -125,17 +126,11 @@ class PlayerActivity : AppCompatActivity() {
     private var rememberBright = false
 
     private val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
-    private val scales = listOf(
-        MediaPlayer.ScaleType.SURFACE_BEST_FIT to "Best fit",
-        MediaPlayer.ScaleType.SURFACE_FIT_SCREEN to "Fit screen (crop)",
-        MediaPlayer.ScaleType.SURFACE_FILL to "Stretch",
-        MediaPlayer.ScaleType.SURFACE_16_9 to "16:9",
-        MediaPlayer.ScaleType.SURFACE_4_3 to "4:3",
-        MediaPlayer.ScaleType.SURFACE_ORIGINAL to "Original size"
-    )
+    private val scaleNames = arrayOf("Best fit", "Fit screen (crop)", "Stretch", "16:9", "4:3", "Original size")
 
     // ---------- views ----------
     private lateinit var videoLayout: VLCVideoLayout
+    private lateinit var exoContainer: FrameLayout
     private lateinit var gestureView: View
     private lateinit var controls: View
     private lateinit var loading: ProgressBar
@@ -210,10 +205,6 @@ class PlayerActivity : AppCompatActivity() {
             if (b > 0f) setBrightness(b)
         }
 
-        libVLC = createLibVlc()
-        player = MediaPlayer(libVLC)
-        player.setEventListener { e -> onVlcEvent(e) }
-
         if (savedInstanceState != null) forceResume = true
         bindViews()
         setupGestures()
@@ -277,7 +268,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         loadSettings()
-        player.attachViews(videoLayout, null, subLayer, useTextureView)
+        if (::player.isInitialized) player.attach()
         if (uris.isEmpty()) {
             finish()
             return
@@ -292,25 +283,18 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (player.isPlaying) player.pause()
-        savePosition()
-        player.detachViews()
+        if (::player.isInitialized) {
+            if (player.isPlaying) player.pause()
+            savePosition()
+            player.detach()
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
-        player.setEventListener(null)
-        try {
-            player.stop()
-        } catch (_: Exception) {
-        }
-        player.release()
-        libVLC.release()
-        try {
-            pfd?.close()
-        } catch (_: Exception) {
-        }
+        vlcEngine?.let { it.listener = null; it.release() }
+        exoEngine?.let { it.listener = null; it.release() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -321,6 +305,7 @@ class PlayerActivity : AppCompatActivity() {
     // =====================================================================
     private fun bindViews() {
         videoLayout = findViewById(R.id.video_layout)
+        exoContainer = findViewById(R.id.exo_container)
         gestureView = findViewById(R.id.gesture_view)
         controls = findViewById(R.id.controls)
         loading = findViewById(R.id.loading)
@@ -465,16 +450,58 @@ class PlayerActivity : AppCompatActivity() {
 
     // =====================================================================
     // Playback
-    private fun buildMedia(src: String): Media {
-        if (src.startsWith("/")) return Media(libVLC, src)
-        val uri = Uri.parse(src)
-        if (uri.scheme == "content") {
-            val p = contentResolver.openFileDescriptor(uri, "r")
-                ?: throw IllegalStateException("Cannot open $src")
-            pfd = p
-            return Media(libVLC, p.fileDescriptor)
+    // ---------- engine choice ----------
+    private val exoFormats = setOf(
+        "mp4", "m4v", "mov", "3gp", "3g2", "webm", "mkv", "ts", "m2ts", "mts",
+        "flv", "ogv", "mpg", "mpeg", "m3u8", "mpd"
+    )
+
+    /** Auto: on TV, Android's own engine (ExoPlayer) for common formats – smooth like the TV gallery; VLC for the rest. */
+    private fun chooseEngine(src: String): String {
+        engineOverride[index]?.let { return it }
+        return when (prefs.getString("player_engine", "auto")) {
+            "vlc" -> "vlc"
+            "exo" -> "exo"
+            else -> {
+                val name = if (src.startsWith("content://")) titles.getOrNull(index) ?: "" else src
+                val ext = name.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.US)
+                val stream = src.startsWith("http://") || src.startsWith("https://")
+                if (isTv && (ext in exoFormats || (stream && ext !in setOf("wmv", "asf", "rm", "rmvb", "avi")))) "exo" else "vlc"
+            }
         }
-        return Media(libVLC, uri)
+    }
+
+    private fun useEngine(kind: String) {
+        val want: Engine = if (kind == "exo") {
+            exoEngine ?: ExoEngine(this, exoContainer, useTextureView, prefs).also { exoEngine = it }
+        } else {
+            vlcEngine ?: VlcEngine(createLibVlc(), videoLayout, subLayer, useTextureView, contentResolver)
+                .also { vlcEngine = it }
+        }
+        if (::player.isInitialized && player === want) return
+        if (::player.isInitialized) {
+            player.listener = null
+            player.stop()
+            player.detach()
+            player.view.visibility = View.GONE
+        }
+        // only the active engine's picture is shown
+        if (want is ExoEngine) videoLayout.visibility = View.GONE else exoContainer.visibility = View.GONE
+        resetZoom(false)
+        player = want
+        player.listener = engineListener
+        player.view.visibility = View.VISIBLE
+        player.attach()
+        scaleIdx = 0
+    }
+
+    /** Switch this video to the other engine at the same position (automatic fallback or manual). */
+    private fun switchEngineForCurrent(kind: String, notify: Boolean) {
+        val pos = if (::player.isInitialized) player.time.coerceAtLeast(lastTime) else lastTime
+        engineOverride[index] = kind
+        if (notify) toast(getString(if (kind == "vlc") R.string.switch_to_vlc else R.string.switch_to_exo))
+        forceResume = true
+        playCurrent(pos)
     }
 
     private fun playCurrent(startMs: Long) {
@@ -483,38 +510,28 @@ class PlayerActivity : AppCompatActivity() {
         val src = uris[index]
         txtTitle.text = titles.getOrNull(index) ?: ""
         length = 0
+        lastTime = 0
         seek.progress = 0
         seek.max = 0
         txtPos.text = Fmt.time(0)
         txtDur.text = "--:--"
         loading.visibility = View.VISIBLE
 
-        val oldPfd = pfd
-        pfd = null
-        val media = try {
-            buildMedia(src)
-        } catch (e: Exception) {
+        useEngine(chooseEngine(src))
+        val level = levelOverride[index] ?: baseLevel()
+        voutCount = 0
+        swFallbackTried = player is VlcEngine && level >= 2
+        handler.removeCallbacks(checkVideoRunnable)
+        val doResume = startMs > 2000 && (resumeEnabled || forceResume)
+
+        if (!player.load(src, if (doResume) startMs else 0L, level)) {
             loading.visibility = View.GONE
             toast(getString(R.string.cant_open))
-            try { oldPfd?.close() } catch (_: Exception) {}
             return
         }
-        val level = levelOverride[index] ?: baseLevel()
-        applyDecoder(media, level)
-        voutCount = 0
-        swFallbackTried = level >= 2
-        handler.removeCallbacks(checkVideoRunnable)
-        media.addOption(":network-caching=1500")
-        val doResume = startMs > 2000 && (resumeEnabled || forceResume)
-        if (doResume) media.addOption(":start-time=" + (startMs / 1000.0))
-
-        player.setMedia(media)
-        media.release()
-        try { oldPfd?.close() } catch (_: Exception) {}
-
-        player.setVideoScale(scales[scaleIdx].first)
-        player.play()
+        player.setVideoScale(player.scaleModes[scaleIdx % player.scaleModes.size])
         player.setRate(speed)
+        if (muted) player.setVolume(0)
 
         prefs.edit()
             .putString("last_uri", src)
@@ -532,46 +549,64 @@ class PlayerActivity : AppCompatActivity() {
         hideInfoLater(1500)
     }
 
-    private fun onVlcEvent(e: MediaPlayer.Event) {
-        when (e.type) {
-            MediaPlayer.Event.Playing -> {
+    private val engineListener = object : EngineListener {
+        override fun onPlaying() {
+            loading.visibility = View.GONE
+            updatePlayIcon(true)
+            player.setRate(speed)
+            scheduleHide()
+            if (!swFallbackTried) {
+                handler.removeCallbacks(checkVideoRunnable)
+                handler.postDelayed(checkVideoRunnable, 3000)
+            }
+        }
+
+        override fun onPaused() {
+            updatePlayIcon(false)
+            handler.removeCallbacks(hideControlsRunnable)
+        }
+
+        override fun onBuffering(buffering: Boolean) {
+            loading.visibility = if (buffering) View.VISIBLE else View.GONE
+        }
+
+        override fun onLength(ms: Long) {
+            length = ms
+            seek.max = length.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            updateTimes(player.time)
+        }
+
+        override fun onTime(ms: Long) {
+            lastTime = ms
+            if (!dragging && !keySeeking) {
+                seek.progress = ms.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                updateTimes(ms)
+            }
+        }
+
+        override fun onVout(count: Int) {
+            voutCount = count
+        }
+
+        override fun onEnded() {
+            handler.post { this@PlayerActivity.onEnded() }
+        }
+
+        override fun onError() {
+            handler.post {
                 loading.visibility = View.GONE
-                updatePlayIcon(true)
-                player.setRate(speed)
-                scheduleHide()
-                if (!swFallbackTried) {
-                    handler.removeCallbacks(checkVideoRunnable)
-                    handler.postDelayed(checkVideoRunnable, 3000)
+                if (player is ExoEngine) {
+                    // Android's engine can't play it – let VLC try at the same spot
+                    switchEngineForCurrent("vlc", true)
+                } else {
+                    toast(getString(R.string.cant_play))
+                    if (index < uris.size - 1) next()
                 }
             }
-            MediaPlayer.Event.Vout -> {
-                voutCount = e.voutCount
-            }
-            MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
-                updatePlayIcon(false)
-                handler.removeCallbacks(hideControlsRunnable)
-            }
-            MediaPlayer.Event.Buffering -> {
-                loading.visibility = if (e.buffering < 100f) View.VISIBLE else View.GONE
-            }
-            MediaPlayer.Event.LengthChanged -> {
-                length = e.lengthChanged
-                seek.max = length.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                updateTimes(player.time)
-            }
-            MediaPlayer.Event.TimeChanged -> {
-                if (!dragging && !keySeeking) {
-                    val t = e.timeChanged
-                    seek.progress = t.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    updateTimes(t)
-                }
-            }
-            MediaPlayer.Event.EndReached -> handler.post { onEnded() }
-            MediaPlayer.Event.EncounteredError -> handler.post {
-                loading.visibility = View.GONE
-                toast(getString(R.string.cant_play))
-                if (index < uris.size - 1) next()
-            }
+        }
+
+        override fun onUnsupported() {
+            handler.post { if (player is ExoEngine) switchEngineForCurrent("vlc", true) }
         }
     }
 
@@ -688,6 +723,7 @@ class PlayerActivity : AppCompatActivity() {
             if (b in 0..100) parts.add("Battery $b%")
         } catch (_: Exception) {
         }
+        if (::player.isInitialized) parts.add(player.kind)
         if (sleepRunnable != null) parts.add("Sleep timer ON")
         txtMeta.text = parts.joinToString("  ·  ")
     }
@@ -838,7 +874,7 @@ class PlayerActivity : AppCompatActivity() {
                     val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                     val sys = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                     val vlc = player.volume
-                    gStartLevel = if (volumeBoost && sys >= max && vlc > 100)
+                    gStartLevel = if ((volumeBoost && player.maxVolume > 100) && sys >= max && vlc > 100)
                         max + (vlc - 100) * max / 100f else sys.toFloat()
                 }
 
@@ -863,7 +899,7 @@ class PlayerActivity : AppCompatActivity() {
                             muted = false
                             btnMute.setImageResource(R.drawable.ic_volume)
                         }
-                        val top = if (volumeBoost) max * 2f else max.toFloat()
+                        val top = if ((volumeBoost && player.maxVolume > 100)) max * 2f else max.toFloat()
                         val level = (gStartLevel + dy / h * max * 1.2f).coerceIn(0f, top)
                         val percent: Int
                         if (level <= max) {
@@ -879,7 +915,7 @@ class PlayerActivity : AppCompatActivity() {
                         }
                         showLevel(
                             if (percent == 0) R.drawable.ic_volume_off else R.drawable.ic_volume,
-                            percent, if (volumeBoost) 200 else 100
+                            percent, if ((volumeBoost && player.maxVolume > 100)) 200 else 100
                         )
                     }
                     Mode.NONE -> {}
@@ -935,45 +971,48 @@ class PlayerActivity : AppCompatActivity() {
 
     // =====================================================================
     // Zoom (pinch) + pan
+    private val zoomView: View
+        get() = if (::player.isInitialized) player.view else videoLayout
+
     private fun zoomBy(factor: Float, focusX: Float, focusY: Float) {
         val newZoom = (zoom * factor).coerceIn(1f, maxZoom)
         val k = newZoom / zoom
-        val cx = videoLayout.width / 2f
-        val cy = videoLayout.height / 2f
+        val cx = zoomView.width / 2f
+        val cy = zoomView.height / 2f
         // keep the point under the fingers in place
-        videoLayout.translationX = (focusX - cx) - ((focusX - cx) - videoLayout.translationX) * k
-        videoLayout.translationY = (focusY - cy) - ((focusY - cy) - videoLayout.translationY) * k
+        zoomView.translationX = (focusX - cx) - ((focusX - cx) - zoomView.translationX) * k
+        zoomView.translationY = (focusY - cy) - ((focusY - cy) - zoomView.translationY) * k
         zoom = newZoom
-        videoLayout.scaleX = zoom
-        videoLayout.scaleY = zoom
+        zoomView.scaleX = zoom
+        zoomView.scaleY = zoom
         clampPan()
         updateZoomChip()
     }
 
     private fun panBy(dx: Float, dy: Float) {
-        videoLayout.translationX += dx
-        videoLayout.translationY += dy
+        zoomView.translationX += dx
+        zoomView.translationY += dy
         clampPan()
     }
 
     private fun clampPan() {
-        val maxX = (videoLayout.width * (zoom - 1f)) / 2f
-        val maxY = (videoLayout.height * (zoom - 1f)) / 2f
-        videoLayout.translationX = videoLayout.translationX.coerceIn(-maxX, maxX)
-        videoLayout.translationY = videoLayout.translationY.coerceIn(-maxY, maxY)
+        val maxX = (zoomView.width * (zoom - 1f)) / 2f
+        val maxY = (zoomView.height * (zoom - 1f)) / 2f
+        zoomView.translationX = zoomView.translationX.coerceIn(-maxX, maxX)
+        zoomView.translationY = zoomView.translationY.coerceIn(-maxY, maxY)
     }
 
     private fun resetZoom(animate: Boolean) {
         zoom = 1f
         if (animate) {
-            videoLayout.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+            zoomView.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
                 .setDuration(200).start()
         } else {
-            videoLayout.animate().cancel()
-            videoLayout.scaleX = 1f
-            videoLayout.scaleY = 1f
-            videoLayout.translationX = 0f
-            videoLayout.translationY = 0f
+            zoomView.animate().cancel()
+            zoomView.scaleX = 1f
+            zoomView.scaleY = 1f
+            zoomView.translationX = 0f
+            zoomView.translationY = 0f
         }
         updateZoomChip()
     }
@@ -1011,10 +1050,11 @@ class PlayerActivity : AppCompatActivity() {
     // =====================================================================
     // Buttons: aspect, rotate, speed, loop, PiP
     private fun cycleAspect() {
-        scaleIdx = (scaleIdx + 1) % scales.size
+        val modes = player.scaleModes
+        scaleIdx = (scaleIdx + 1) % modes.size
         resetZoom(false)
-        player.setVideoScale(scales[scaleIdx].first)
-        info(scales[scaleIdx].second)
+        player.setVideoScale(modes[scaleIdx])
+        info(scaleNames[modes[scaleIdx]])
         hideInfoLater()
     }
 
@@ -1135,7 +1175,7 @@ class PlayerActivity : AppCompatActivity() {
             contentResolver.openInputStream(uri)?.use { input ->
                 out.outputStream().use { input.copyTo(it) }
             }
-            player.addSlave(SUBTITLE_SLAVE, Uri.fromFile(out), true)
+            player.addSubtitle(out)
             toast(getString(R.string.subtitle_loaded))
         } catch (e: Exception) {
             toast(getString(R.string.cant_open))
@@ -1164,6 +1204,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun chooseDelay(isAudio: Boolean) {
+        if (!player.supportsDelay) {
+            toast(getString(R.string.delay_vlc_only))
+            return
+        }
         val values = (-20..20).map { it * 250L } // milliseconds
         val names = values.map { (if (it > 0) "+" else "") + it + " ms" }.toTypedArray()
         val curUs = if (isAudio) player.audioDelay else player.spuDelay
@@ -1186,6 +1230,10 @@ class PlayerActivity : AppCompatActivity() {
     private fun checkVideoOutput() {
         if (swFallbackTried || isFinishing) return
         val hasVideo = try { player.videoTracksCount > 0 } catch (_: Exception) { false }
+        if (hasVideo && voutCount == 0 && player.isPlaying && player is ExoEngine) {
+            switchEngineForCurrent("vlc", true)
+            return
+        }
         if (hasVideo && voutCount == 0 && player.isPlaying) {
             val next = (levelOverride[index] ?: baseLevel()) + 1
             levelOverride[index] = next.coerceAtMost(2)
@@ -1202,19 +1250,6 @@ class PlayerActivity : AppCompatActivity() {
         else -> if (isTv) 1 else 0   // auto: TVs are most reliable without direct rendering
     }
 
-    private fun applyDecoder(media: Media, level: Int) {
-        when (level) {
-            0 -> media.setHWDecoderEnabled(true, false)
-            1 -> {
-                // Same as VLC's "Decoding" acceleration: MediaCodec decodes, OpenGL draws.
-                media.setHWDecoderEnabled(true, true)
-                media.addOption(":no-mediacodec-dr")
-                media.addOption(":no-omxil-dr")
-            }
-            else -> media.setHWDecoderEnabled(false, false)
-        }
-    }
-
     /** Player ⋮ → "Black screen / playback problem?" – switch modes live and keep the one that works. */
     private fun showPlaybackFix() {
         val cur = levelOverride[index] ?: baseLevel()
@@ -1223,7 +1258,8 @@ class PlayerActivity : AppCompatActivity() {
             getString(R.string.mode_decode) + (if (cur == 1) "  ✓" else ""),
             getString(R.string.mode_software) + (if (cur == 2) "  ✓" else ""),
             getString(if (subLayer) R.string.sub_layer_off else R.string.sub_layer_on),
-            getString(if (useTextureView) R.string.output_to_surface else R.string.output_to_texture)
+            getString(if (useTextureView) R.string.output_to_surface else R.string.output_to_texture),
+            getString(if (player is ExoEngine) R.string.use_vlc else R.string.use_exo)
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.fix_playback)
@@ -1235,6 +1271,7 @@ class PlayerActivity : AppCompatActivity() {
                         hwMode = mode
                         hwDecode = mode != "off"
                         levelOverride.clear()
+                        if (player is ExoEngine) engineOverride[index] = "vlc"   // decoder modes are VLC settings
                         info(items[which].removeSuffix("  ✓"))
                         hideInfoLater(1500)
                         playCurrent(player.time)
@@ -1243,6 +1280,7 @@ class PlayerActivity : AppCompatActivity() {
                     4 -> restartWith {
                         prefs.edit().putString("video_output", if (useTextureView) "surface" else "texture").apply()
                     }
+                    5 -> switchEngineForCurrent(if (player is ExoEngine) "vlc" else "exo", true)
                 }
             }
             .show()

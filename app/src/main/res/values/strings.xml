@@ -44,6 +44,11 @@
     <string name="history_cleared">Watch history cleared</string>
     <string name="no_picker">No file picker on this device. Videos from USB drives and storage appear in the library.</string>
     <string name="sw_fallback">No picture from this decoder, trying a more compatible mode</string>
+    <string name="switch_to_vlc">Switched to the VLC engine for this video</string>
+    <string name="switch_to_exo">Switched to the ExoPlayer engine for this video</string>
+    <string name="use_vlc">Play this video with the VLC engine</string>
+    <string name="use_exo">Play this video with the ExoPlayer engine (smoother on TV)</string>
+    <string name="delay_vlc_only">Delay adjustment needs the VLC engine (⋮ → Black screen / playback problem? → VLC engine)</string>
     <string name="fix_playback">Black screen / playback problem?</string>
     <string name="mode_full">Hardware – full (fastest)</string>
     <string name="mode_decode">Hardware decoding + OpenGL (fixes most black screens)</string>
