@@ -263,13 +263,6 @@ class ExoEngine(
     private val extraSubs = ArrayList<MediaItem.SubtitleConfiguration>()
     private var unsupportedReported = false
 
-    private val poller = object : Runnable {
-        override fun run() {
-            listener?.onTime(exo.currentPosition)
-            if (exo.isPlaying) handler.postDelayed(this, 500)
-        }
-    }
-
     init {
         val layoutId = if (useTextureView) R.layout.exo_texture else R.layout.exo_surface
         playerView = LayoutInflater.from(context).inflate(layoutId, container, false) as PlayerView
@@ -331,6 +324,13 @@ class ExoEngine(
                 }
             }
         })
+    }
+
+    private val poller: Runnable = object : Runnable {
+        override fun run() {
+            listener?.onTime(exo.currentPosition)
+            if (exo.isPlaying) handler.postDelayed(this, 500)
+        }
     }
 
     private fun applySubtitleStyle(p: SharedPreferences) {
