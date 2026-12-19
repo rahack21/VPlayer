@@ -309,11 +309,92 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+            // Some TVs don't add every file to the media list (new copies, AVI/VOB/TS…).
+            // Walk the folders ourselves so no video is missing.
+            try {
+                scanFolders(out)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
             main.post {
                 allVideos = out
                 loadedOnce = true
                 swipe.isRefreshing = false
                 render()
+            }
+        }
+    }
+
+    private val videoExt = setOf(
+        "mp4", "m4v", "mkv", "avi", "mov", "wmv", "asf", "flv", "f4v", "webm", "3gp", "3g2",
+        "ts", "m2ts", "mts", "mpg", "mpeg", "m2v", "vob", "ogv", "rm", "rmvb", "divx", "mxf"
+    )
+
+    /** Storage roots: internal storage, SD cards and USB drives. */
+    private fun storageRoots(): List<File> {
+        val roots = LinkedHashSet<File>()
+        try {
+            for (d in getExternalFilesDirs(null)) {
+                val p = d?.absolutePath ?: continue
+                val i = p.indexOf("/Android/data")
+                if (i > 0) roots.add(File(p.substring(0, i)))
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            File("/storage").listFiles()?.forEach { f ->
+                if (f.isDirectory && f.canRead() && f.name != "self" && f.name != "emulated") roots.add(f)
+            }
+        } catch (_: Exception) {
+        }
+        for (p in listOf("/mnt/usb", "/mnt/usbdisk", "/mnt/sdcard/usb", "/mnt/udisk")) {
+            val f = File(p)
+            if (f.isDirectory && f.canRead()) roots.add(f)
+        }
+        return roots.toList()
+    }
+
+    private fun scanFolders(out: ArrayList<VideoItem>) {
+        val known = HashSet<String>()
+        out.forEach { known.add(if (it.src.startsWith("/")) it.src else it.name + "|" + it.size) }
+        // MediaStore entries that came back as content:// still count as known by name+size
+        val found = ArrayList<String>()
+        var visited = 0
+        fun walk(dir: File, depth: Int) {
+            if (depth > 8 || visited > 30000) return
+            val list = try { dir.listFiles() } catch (_: Exception) { null } ?: return
+            if (list.any { it.name == ".nomedia" } && depth > 0) return
+            for (f in list) {
+                visited++
+                val name = f.name
+                if (name.startsWith(".")) continue
+                if (f.isDirectory) {
+                    if (depth == 0 && name == "Android") continue
+                    walk(f, depth + 1)
+                } else {
+                    val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
+                    if (ext !in videoExt) continue
+                    val path = f.absolutePath
+                    if (path in known || (name + "|" + f.length()) in known) continue
+                    if (!f.canRead()) continue
+                    known.add(path)
+                    found.add(path)
+                    val parent = f.parentFile
+                    out.add(
+                        VideoItem(
+                            name, path, Uri.fromFile(f), 0L, f.length(), f.lastModified() / 1000,
+                            folderLabel(parent?.name, path), 0, 0
+                        )
+                    )
+                }
+            }
+        }
+        for (root in storageRoots()) walk(root, 0)
+        // Ask Android to index them, so next time they get length and resolution too
+        if (found.isNotEmpty()) {
+            try {
+                android.media.MediaScannerConnection.scanFile(applicationContext, found.toTypedArray(), null, null)
+            } catch (_: Exception) {
             }
         }
     }
@@ -517,7 +598,8 @@ class MainActivity : AppCompatActivity() {
         restart.setOnClickListener { d.dismiss(); onPlay(true) }
 
         val share = v.findViewById<View>(R.id.row_share)
-        share.visibility = if (shareUri != null) View.VISIBLE else View.GONE
+        val canShare = shareUri != null && shareUri.scheme == "content"
+        share.visibility = if (canShare) View.VISIBLE else View.GONE
         share.setOnClickListener {
             d.dismiss()
             if (shareUri != null) {
