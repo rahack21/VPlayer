@@ -10,6 +10,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- TV/phone maker's own player -->
+    <FrameLayout
+        android:id="@+id/sys_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+
     <!-- ExoPlayer picture (used instead of VLC for common formats on TV) -->
     <FrameLayout
         android:id="@+id/exo_container"

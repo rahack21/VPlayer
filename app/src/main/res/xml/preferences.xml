@@ -49,6 +49,12 @@
         <ListPreference app:key="player_engine" app:title="Player engine" app:defaultValue="auto"
             app:entries="@array/engine_names" app:entryValues="@array/engine_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="match_refresh" app:title="Match screen refresh rate (TV)"
+            app:summary="Switch the TV to 50/24/60 Hz to fit the video, for smooth motion"
+            app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="tunneling" app:title="Tunneled playback (TV, ExoPlayer)"
+            app:summary="Send video straight to the TV's video hardware. Turn off if a video won't play."
+            app:defaultValue="true" app:iconSpaceReserved="false" />
         <ListPreference app:key="hw_mode" app:title="Hardware acceleration" app:defaultValue="auto"
             app:entries="@array/hw_names" app:entryValues="@array/hw_values"
             app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />

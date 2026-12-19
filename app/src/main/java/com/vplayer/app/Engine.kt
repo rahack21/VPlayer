@@ -24,6 +24,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -54,6 +55,11 @@ interface Engine {
     val kind: String
     var listener: EngineListener?
     val view: View
+
+    /** e.g. "1920×1080 · 50 fps · H.264" once known */
+    fun videoInfo(): String? = null
+    /** frames per second of the playing video, 0 if unknown */
+    val videoFps: Float get() = 0f
 
     fun attach()
     fun detach()
@@ -249,7 +255,8 @@ class ExoEngine(
     context: Context,
     private val container: FrameLayout,
     useTextureView: Boolean,
-    prefs: SharedPreferences
+    prefs: SharedPreferences,
+    tunneling: Boolean
 ) : Engine {
 
     override val kind = "ExoPlayer"
@@ -272,7 +279,10 @@ class ExoEngine(
         val renderers = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-        exo = ExoPlayer.Builder(context, renderers).build()
+        // Tunneling hands the video straight to the TV's hardware video pipeline (like the TV's own player).
+        val selector = DefaultTrackSelector(context)
+        if (tunneling) selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(true))
+        exo = ExoPlayer.Builder(context, renderers).setTrackSelector(selector).build()
 
         playerView.useController = false
         playerView.setShutterBackgroundColor(Color.BLACK)
@@ -502,6 +512,25 @@ class ExoEngine(
     override val spuDelay: Long get() = 0
     override fun setSpuDelay(us: Long) {}
 
+    private fun videoFormat(): androidx.media3.common.Format? {
+        for (g in exo.currentTracks.groups) {
+            if (g.type != C.TRACK_TYPE_VIDEO) continue
+            for (i in 0 until g.length) if (g.isTrackSelected(i)) return g.getTrackFormat(i)
+        }
+        return exo.videoFormat
+    }
+
+    override val videoFps: Float get() = videoFormat()?.frameRate?.takeIf { it > 0 } ?: 0f
+
+    override fun videoInfo(): String? {
+        val f = videoFormat() ?: return null
+        val parts = ArrayList<String>()
+        if (f.width > 0) parts.add("${f.width}×${f.height}")
+        if (f.frameRate > 0) parts.add(String.format(Locale.US, "%.0f fps", f.frameRate))
+        codecName(f.sampleMimeType)?.let { parts.add(it) }
+        return parts.joinToString(" · ").ifEmpty { null }
+    }
+
     override val videoTracksCount: Int
         get() = exo.currentTracks.groups.count { it.type == C.TRACK_TYPE_VIDEO }
 
@@ -509,5 +538,327 @@ class ExoEngine(
         handler.removeCallbacksAndMessages(null)
         playerView.player = null
         exo.release()
+    }
+}
+
+fun codecName(mime: String?): String? = when (mime) {
+    null -> null
+    "video/avc" -> "H.264"
+    "video/hevc" -> "H.265"
+    "video/x-vnd.on2.vp9" -> "VP9"
+    "video/x-vnd.on2.vp8" -> "VP8"
+    "video/av01" -> "AV1"
+    "video/mpeg2" -> "MPEG-2"
+    "video/mp4v-es" -> "MPEG-4"
+    "video/3gpp" -> "H.263"
+    else -> mime.substringAfter('/').uppercase(Locale.US)
+}
+
+// ===========================================================================
+// System player – the TV/phone maker's own media player (what built-in gallery apps use)
+// ===========================================================================
+
+class SystemEngine(
+    private val context: Context,
+    private val container: FrameLayout
+) : Engine, android.view.SurfaceHolder.Callback {
+
+    override val kind = "System player"
+    override var listener: EngineListener? = null
+    override val view: View get() = container
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val surface = android.view.SurfaceView(context)
+    private val subText = android.widget.TextView(context)
+    private var holderReady = false
+    private var mp: android.media.MediaPlayer? = null
+    private var prepared = false
+    private var vol = 100
+    private var rate = 1f
+    private var scaleMode = 0
+    private var vw = 0
+    private var vh = 0
+
+    private val poller: Runnable = object : Runnable {
+        override fun run() {
+            val p = mp ?: return
+            try {
+                listener?.onTime(p.currentPosition.toLong())
+                if (p.isPlaying) handler.postDelayed(this, 500)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    init {
+        container.removeAllViews()
+        container.addView(surface, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+            android.view.Gravity.CENTER))
+        subText.setTextColor(Color.WHITE)
+        subText.textSize = 22f
+        subText.gravity = android.view.Gravity.CENTER
+        subText.setShadowLayer(4f, 0f, 0f, Color.BLACK)
+        val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM)
+        lp.bottomMargin = (48 * context.resources.displayMetrics.density).toInt()
+        container.addView(subText, lp)
+        surface.holder.addCallback(this)
+        container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> relayout() }
+    }
+
+    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+        holderReady = true
+        try { mp?.setDisplay(holder) } catch (_: Exception) {}
+    }
+    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+        holderReady = false
+        try { mp?.setDisplay(null) } catch (_: Exception) {}
+    }
+
+    /** Size the SurfaceView to the video's shape (fit / crop / stretch). */
+    private fun relayout() {
+        val cw = container.width
+        val ch = container.height
+        if (cw == 0 || ch == 0) return
+        var w = cw
+        var h = ch
+        if (vw > 0 && vh > 0 && scaleMode != 2) {
+            val videoRatio = vw.toFloat() / vh
+            val boxRatio = cw.toFloat() / ch
+            val fitWidth = if (scaleMode == 1) videoRatio < boxRatio else videoRatio > boxRatio
+            if (fitWidth) { w = cw; h = (cw / videoRatio).toInt() } else { h = ch; w = (ch * videoRatio).toInt() }
+        }
+        val lp = surface.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != w || lp.height != h) {
+            lp.width = w
+            lp.height = h
+            lp.gravity = android.view.Gravity.CENTER
+            surface.layoutParams = lp
+        }
+    }
+
+    private fun resolveUri(src: String): Uri {
+        if (!src.startsWith("/")) return Uri.parse(src)
+        // Prefer the media-library address, same as the built-in gallery
+        try {
+            val col = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            context.contentResolver.query(col, arrayOf(android.provider.MediaStore.Video.Media._ID),
+                android.provider.MediaStore.Video.Media.DATA + "=?", arrayOf(src), null)?.use { c ->
+                if (c.moveToFirst()) return android.content.ContentUris.withAppendedId(col, c.getLong(0))
+            }
+        } catch (_: Exception) {
+        }
+        return Uri.fromFile(File(src))
+    }
+
+    override fun attach() {
+        container.visibility = View.VISIBLE
+    }
+    override fun detach() {}
+
+    override fun load(src: String, startMs: Long, decoderLevel: Int): Boolean {
+        releasePlayer()
+        subText.text = ""
+        vw = 0; vh = 0
+        val p = android.media.MediaPlayer()
+        mp = p
+        prepared = false
+        return try {
+            p.setDataSource(context, resolveUri(src))
+            if (holderReady) p.setDisplay(surface.holder)
+            p.setScreenOnWhilePlaying(true)
+            p.setOnPreparedListener {
+                prepared = true
+                if (startMs > 0) seekInternal(startMs)
+                applyVolume()
+                applyRate()
+                listener?.onLength(it.duration.toLong())
+                it.start()
+                listener?.onPlaying()
+                handler.removeCallbacks(poller)
+                handler.post(poller)
+            }
+            p.setOnVideoSizeChangedListener { _, w, h ->
+                vw = w; vh = h
+                relayout()
+            }
+            p.setOnInfoListener { _, what, _ ->
+                when (what) {
+                    android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> listener?.onVout(1)
+                    android.media.MediaPlayer.MEDIA_INFO_BUFFERING_START -> listener?.onBuffering(true)
+                    android.media.MediaPlayer.MEDIA_INFO_BUFFERING_END -> listener?.onBuffering(false)
+                }
+                false
+            }
+            p.setOnCompletionListener { listener?.onEnded() }
+            p.setOnErrorListener { _, _, _ ->
+                listener?.onError()
+                true
+            }
+            p.setOnTimedTextListener { _, text -> subText.text = text?.text ?: "" }
+            p.prepareAsync()
+            true
+        } catch (e: Exception) {
+            releasePlayer()
+            false
+        }
+    }
+
+    private fun seekInternal(ms: Long) {
+        val p = mp ?: return
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) p.seekTo(ms, android.media.MediaPlayer.SEEK_CLOSEST_SYNC)
+            else p.seekTo(ms.toInt())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun applyVolume() {
+        try { mp?.setVolume(vol / 100f, vol / 100f) } catch (_: Exception) {}
+    }
+
+    private fun applyRate() {
+        val p = mp ?: return
+        if (!prepared || android.os.Build.VERSION.SDK_INT < 23 || rate == 1f && !p.isPlaying) return
+        try {
+            val wasPlaying = p.isPlaying
+            p.playbackParams = p.playbackParams.setSpeed(rate)
+            if (!wasPlaying) p.pause()
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun play() {
+        val p = mp ?: return
+        try {
+            if (prepared && !p.isPlaying) {
+                p.start()
+                listener?.onPlaying()
+                handler.removeCallbacks(poller)
+                handler.post(poller)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun pause() {
+        try {
+            if (mp?.isPlaying == true) {
+                mp?.pause()
+                listener?.onPaused()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun stop() {
+        handler.removeCallbacks(poller)
+        try { if (prepared) mp?.pause() } catch (_: Exception) {}
+    }
+
+    override val isPlaying: Boolean
+        get() = try { mp?.isPlaying == true } catch (_: Exception) { false }
+    override val time: Long
+        get() = try { if (prepared) mp?.currentPosition?.toLong() ?: 0L else 0L } catch (_: Exception) { 0L }
+    override fun setTime(ms: Long) {
+        seekInternal(ms)
+        listener?.onTime(ms)
+    }
+    override fun setRate(rate: Float) {
+        this.rate = rate
+        applyRate()
+    }
+
+    override val volume: Int get() = vol
+    override fun setVolume(v: Int) {
+        vol = v.coerceIn(0, 100)
+        applyVolume()
+    }
+    override val maxVolume = 100
+
+    override fun setVideoScale(mode: Int) {
+        scaleMode = mode.coerceIn(0, 2)
+        relayout()
+    }
+    override val scaleModes = intArrayOf(0, 1, 2)
+
+    private fun tracks(type: Int): List<Int> {
+        val info = try { mp?.trackInfo } catch (_: Exception) { null } ?: return emptyList()
+        return info.indices.filter { info[it].trackType == type }
+    }
+
+    private fun trackName(i: Int, n: Int): String {
+        val lang = try { mp?.trackInfo?.get(i)?.language } catch (_: Exception) { null }
+        return if (lang.isNullOrEmpty() || lang == "und") "Track $n" else Locale(lang).displayLanguage
+    }
+
+    override val audioTracks: Array<TrackInfo>?
+        get() = tracks(android.media.MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)
+            .mapIndexed { n, i -> TrackInfo(i, trackName(i, n + 1)) }.toTypedArray()
+    override val audioTrack: Int
+        get() = try {
+            mp?.getSelectedTrack(android.media.MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) ?: -1
+        } catch (_: Exception) { -1 }
+    override fun setAudioTrack(id: Int) {
+        try { mp?.selectTrack(id) } catch (_: Exception) {}
+    }
+
+    override val spuTracks: Array<TrackInfo>?
+        get() {
+            val list = ArrayList<TrackInfo>()
+            list.add(TrackInfo(-1, "Disable"))
+            tracks(android.media.MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT)
+                .forEachIndexed { n, i -> list.add(TrackInfo(i, trackName(i, n + 1))) }
+            return list.toTypedArray()
+        }
+    override val spuTrack: Int
+        get() = try {
+            mp?.getSelectedTrack(android.media.MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT) ?: -1
+        } catch (_: Exception) { -1 }
+    override fun setSpuTrack(id: Int) {
+        try {
+            if (id < 0) {
+                val cur = spuTrack
+                if (cur >= 0) mp?.deselectTrack(cur)
+                subText.text = ""
+            } else mp?.selectTrack(id)
+        } catch (_: Exception) {
+        }
+    }
+    override fun addSubtitle(file: File) {
+        val p = mp ?: return
+        try {
+            p.addTimedTextSource(file.absolutePath, android.media.MediaPlayer.MEDIA_MIMETYPE_TEXT_SUBRIP)
+            tracks(android.media.MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT).lastOrNull()?.let { p.selectTrack(it) }
+        } catch (_: Exception) {
+        }
+    }
+
+    override val supportsDelay = false
+    override val audioDelay: Long get() = 0
+    override fun setAudioDelay(us: Long) {}
+    override val spuDelay: Long get() = 0
+    override fun setSpuDelay(us: Long) {}
+
+    override val videoTracksCount: Int
+        get() = tracks(android.media.MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO).size
+
+    override fun videoInfo(): String? = if (vw > 0) "${vw}×${vh}" else null
+
+    private fun releasePlayer() {
+        handler.removeCallbacks(poller)
+        val p = mp ?: return
+        mp = null
+        prepared = false
+        try { p.reset() } catch (_: Exception) {}
+        try { p.release() } catch (_: Exception) {}
+    }
+
+    override fun release() {
+        releasePlayer()
+        handler.removeCallbacksAndMessages(null)
+        surface.holder.removeCallback(this)
     }
 }

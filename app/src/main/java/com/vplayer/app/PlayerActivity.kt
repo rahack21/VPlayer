@@ -72,6 +72,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var player: Engine            // the engine playing right now
     private var vlcEngine: VlcEngine? = null
     private var exoEngine: ExoEngine? = null
+    private var sysEngine: SystemEngine? = null
     private val engineOverride = HashMap<Int, String>()   // per-video engine after a fallback / manual switch
     private var lastTime = 0L
     private lateinit var prefs: SharedPreferences
@@ -131,6 +132,7 @@ class PlayerActivity : AppCompatActivity() {
     // ---------- views ----------
     private lateinit var videoLayout: VLCVideoLayout
     private lateinit var exoContainer: FrameLayout
+    private lateinit var sysContainer: FrameLayout
     private lateinit var gestureView: View
     private lateinit var controls: View
     private lateinit var loading: ProgressBar
@@ -295,6 +297,7 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         vlcEngine?.let { it.listener = null; it.release() }
         exoEngine?.let { it.listener = null; it.release() }
+        sysEngine?.let { it.listener = null; it.release() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -306,6 +309,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun bindViews() {
         videoLayout = findViewById(R.id.video_layout)
         exoContainer = findViewById(R.id.exo_container)
+        sysContainer = findViewById(R.id.sys_container)
         gestureView = findViewById(R.id.gesture_view)
         controls = findViewById(R.id.controls)
         loading = findViewById(R.id.loading)
@@ -462,6 +466,7 @@ class PlayerActivity : AppCompatActivity() {
         return when (prefs.getString("player_engine", "auto")) {
             "vlc" -> "vlc"
             "exo" -> "exo"
+            "system" -> "system"
             else -> {
                 val name = if (src.startsWith("content://")) titles.getOrNull(index) ?: "" else src
                 val ext = name.substringBefore('?').substringAfterLast('.', "").lowercase(Locale.US)
@@ -473,7 +478,10 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun useEngine(kind: String) {
         val want: Engine = if (kind == "exo") {
-            exoEngine ?: ExoEngine(this, exoContainer, useTextureView, prefs).also { exoEngine = it }
+            exoEngine ?: ExoEngine(this, exoContainer, useTextureView, prefs,
+                isTv && !useTextureView && prefs.getBoolean("tunneling", true)).also { exoEngine = it }
+        } else if (kind == "system") {
+            sysEngine ?: SystemEngine(this, sysContainer).also { sysEngine = it }
         } else {
             vlcEngine ?: VlcEngine(createLibVlc(), videoLayout, subLayer, useTextureView, contentResolver)
                 .also { vlcEngine = it }
@@ -486,7 +494,7 @@ class PlayerActivity : AppCompatActivity() {
             player.view.visibility = View.GONE
         }
         // only the active engine's picture is shown
-        if (want is ExoEngine) videoLayout.visibility = View.GONE else exoContainer.visibility = View.GONE
+        for (v in listOf<View>(videoLayout, exoContainer, sysContainer)) if (v !== want.view) v.visibility = View.GONE
         resetZoom(false)
         player = want
         player.listener = engineListener
@@ -586,6 +594,7 @@ class PlayerActivity : AppCompatActivity() {
 
         override fun onVout(count: Int) {
             voutCount = count
+            if (count > 0) handler.postDelayed({ matchRefreshRate(); updateMeta() }, 400)
         }
 
         override fun onEnded() {
@@ -595,8 +604,8 @@ class PlayerActivity : AppCompatActivity() {
         override fun onError() {
             handler.post {
                 loading.visibility = View.GONE
-                if (player is ExoEngine) {
-                    // Android's engine can't play it – let VLC try at the same spot
+                if (player !is VlcEngine) {
+                    // This engine can't play it – let VLC try at the same spot
                     switchEngineForCurrent("vlc", true)
                 } else {
                     toast(getString(R.string.cant_play))
@@ -606,7 +615,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         override fun onUnsupported() {
-            handler.post { if (player is ExoEngine) switchEngineForCurrent("vlc", true) }
+            handler.post { if (player !is VlcEngine) switchEngineForCurrent("vlc", true) }
         }
     }
 
@@ -723,7 +732,10 @@ class PlayerActivity : AppCompatActivity() {
             if (b in 0..100) parts.add("Battery $b%")
         } catch (_: Exception) {
         }
-        if (::player.isInitialized) parts.add(player.kind)
+        if (::player.isInitialized) {
+            parts.add(player.kind)
+            player.videoInfo()?.let { parts.add(it) }
+        }
         if (sleepRunnable != null) parts.add("Sleep timer ON")
         txtMeta.text = parts.joinToString("  ·  ")
     }
@@ -1230,7 +1242,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun checkVideoOutput() {
         if (swFallbackTried || isFinishing) return
         val hasVideo = try { player.videoTracksCount > 0 } catch (_: Exception) { false }
-        if (hasVideo && voutCount == 0 && player.isPlaying && player is ExoEngine) {
+        if (hasVideo && voutCount == 0 && player.isPlaying && player !is VlcEngine) {
             switchEngineForCurrent("vlc", true)
             return
         }
@@ -1259,7 +1271,7 @@ class PlayerActivity : AppCompatActivity() {
             getString(R.string.mode_software) + (if (cur == 2) "  ✓" else ""),
             getString(if (subLayer) R.string.sub_layer_off else R.string.sub_layer_on),
             getString(if (useTextureView) R.string.output_to_surface else R.string.output_to_texture),
-            getString(if (player is ExoEngine) R.string.use_vlc else R.string.use_exo)
+            getString(R.string.change_engine)
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.fix_playback)
@@ -1271,7 +1283,7 @@ class PlayerActivity : AppCompatActivity() {
                         hwMode = mode
                         hwDecode = mode != "off"
                         levelOverride.clear()
-                        if (player is ExoEngine) engineOverride[index] = "vlc"   // decoder modes are VLC settings
+                        if (player !is VlcEngine) engineOverride[index] = "vlc"   // decoder modes are VLC settings
                         info(items[which].removeSuffix("  ✓"))
                         hideInfoLater(1500)
                         playCurrent(player.time)
@@ -1280,10 +1292,58 @@ class PlayerActivity : AppCompatActivity() {
                     4 -> restartWith {
                         prefs.edit().putString("video_output", if (useTextureView) "surface" else "texture").apply()
                     }
-                    5 -> switchEngineForCurrent(if (player is ExoEngine) "vlc" else "exo", true)
+                    5 -> chooseEngineDialog()
                 }
             }
             .show()
+    }
+
+    private fun chooseEngineDialog() {
+        val kinds = arrayOf("exo", "system", "vlc")
+        val names = arrayOf(getString(R.string.engine_exo), getString(R.string.engine_system), getString(R.string.engine_vlc))
+        val cur = when (player) { is ExoEngine -> 0; is SystemEngine -> 1; else -> 2 }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.change_engine)
+            .setSingleChoiceItems(names, cur) { d, which ->
+                d.dismiss()
+                // Remember the choice for every video, so the one that works on this TV sticks
+                prefs.edit().putString("player_engine", kinds[which]).apply()
+                engineOverride.clear()
+                switchEngineForCurrent(kinds[which], true)
+            }
+            .show()
+    }
+
+    /**
+     * TVs: switch the screen to a refresh rate that fits the video (50 fps → 50 Hz, 24 → 24 Hz…),
+     * like the TV's own player does. A 50 fps video on a 60 Hz screen looks jerky.
+     */
+    private fun matchRefreshRate() {
+        if (Build.VERSION.SDK_INT < 23 || !::player.isInitialized) return
+        if (!prefs.getBoolean("match_refresh", isTv)) return
+        val fps = player.videoFps
+        if (fps <= 1f) return
+        try {
+            @Suppress("DEPRECATION")
+            val display = windowManager.defaultDisplay
+            val cur = display.mode
+            fun fits(rate: Float): Boolean {
+                val r = rate / fps
+                val n = Math.round(r)
+                return n >= 1 && abs(r - n) < 0.01f * n
+            }
+            val best = display.supportedModes
+                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .filter { fits(it.refreshRate) && it.refreshRate >= 23f }
+                .minByOrNull { (if (it.refreshRate < 47f) 1000f else 0f) + it.refreshRate } ?: return
+            if (best.modeId == cur.modeId || fits(cur.refreshRate) && Math.round(cur.refreshRate / fps) <= 2) return
+            val lp = window.attributes
+            lp.preferredDisplayModeId = best.modeId
+            window.attributes = lp
+            info(String.format(Locale.US, "Screen %.0f Hz for %.0f fps video", best.refreshRate, fps))
+            hideInfoLater(2000)
+        } catch (_: Exception) {
+        }
     }
 
     /** Video surface changes need a fresh screen; continue from the same spot. */
