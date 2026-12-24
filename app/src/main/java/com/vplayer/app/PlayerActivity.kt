@@ -141,6 +141,28 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var txtPos: TextView
     private lateinit var txtDur: TextView
     private lateinit var seek: SeekBar
+    private lateinit var clipPanel: View
+    private lateinit var clipLabel: TextView
+    private lateinit var clipRange: View
+
+    // ---------- clip maker ----------
+    private var clipMode = false
+    private var clipStart = 0L
+    private var clipEnd = 0L
+    private var exporter: ClipExporter? = null
+    private val clipPreviewRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!clipMode) return
+            if (player.time >= clipEnd) {
+                player.pause()
+                updatePlayIcon(false)
+            } else handler.postDelayed(this, 150)
+        }
+    }
+    private val storagePerm =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) exportClip() else toast(getString(R.string.clip_need_storage))
+        }
     private lateinit var btnPlay: ImageButton
     private lateinit var btnPrev: ImageButton
     private lateinit var btnNext: ImageButton
@@ -298,6 +320,7 @@ class PlayerActivity : AppCompatActivity() {
         vlcEngine?.let { it.listener = null; it.release() }
         exoEngine?.let { it.listener = null; it.release() }
         sysEngine?.let { it.listener = null; it.release() }
+        exporter?.cancel()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -318,6 +341,10 @@ class PlayerActivity : AppCompatActivity() {
         txtPos = findViewById(R.id.txt_pos)
         txtDur = findViewById(R.id.txt_dur)
         seek = findViewById(R.id.seek)
+        clipPanel = findViewById(R.id.clip_panel)
+        clipLabel = findViewById(R.id.clip_label)
+        clipRange = findViewById(R.id.clip_range)
+        seek.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (clipMode) updateClipRange() }
         btnPlay = findViewById(R.id.btn_play)
         btnPrev = findViewById(R.id.btn_prev)
         btnNext = findViewById(R.id.btn_next)
@@ -361,6 +388,12 @@ class PlayerActivity : AppCompatActivity() {
         click(R.id.btn_rew) { seekBy(-seekStep) }
         click(R.id.btn_fwd) { seekBy(seekStep) }
         click(R.id.btn_mute) { toggleMute() }
+        click(R.id.btn_clip) { if (clipMode) exitClipMode() else enterClipMode() }
+        click(R.id.clip_start) { setClipStart() }
+        click(R.id.clip_end) { setClipEnd() }
+        click(R.id.clip_preview) { previewClip() }
+        click(R.id.clip_save) { saveClip() }
+        click(R.id.clip_cancel) { exitClipMode() }
         click(R.id.txt_dur) {
             showRemaining = !showRemaining
             prefs.edit().putBoolean("show_remaining", showRemaining).apply()
@@ -655,10 +688,31 @@ class PlayerActivity : AppCompatActivity() {
         btnPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
-    private fun seekBy(delta: Long) {
-        seekTo(player.time + delta)
-        info((if (delta > 0) "+" else "−") + (abs(delta) / 1000) + "s")
+    // Rapid skips (several taps / key presses) are added up and sent as ONE seek,
+    // instead of starting a new seek on every press – that is what made the picture freeze.
+    private var pendingSeek = -1L
+    private var burstStart = 0L
+    private val applySeekRunnable = Runnable {
+        if (pendingSeek >= 0) {
+            player.setTime(pendingSeek)
+            pendingSeek = -1
+        }
+        keySeeking = false
         hideInfoLater()
+    }
+
+    private fun seekBy(delta: Long) {
+        if (pendingSeek < 0) burstStart = player.time
+        var t = ((if (pendingSeek >= 0) pendingSeek else burstStart) + delta).coerceAtLeast(0)
+        if (length > 0) t = t.coerceAtMost(length - 500)
+        pendingSeek = t
+        keySeeking = true          // ignore the old position the engine still reports
+        seek.progress = t.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        updateTimes(t)
+        val d = t - burstStart
+        info((if (d >= 0) "+" else "−") + Fmt.time(abs(d)) + "   " + Fmt.time(t))
+        handler.removeCallbacks(applySeekRunnable)
+        handler.postDelayed(applySeekRunnable, 280)
     }
 
     private fun seekTo(ms: Long) {
@@ -777,6 +831,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun scheduleHide() {
         handler.removeCallbacks(hideControlsRunnable)
+        if (clipMode) return   // keep the clip tools on screen while choosing the scene
         if (player.isPlaying && !dragging) handler.postDelayed(hideControlsRunnable, if (isTv) 5000L else 3500L)
     }
 
@@ -849,8 +904,8 @@ class PlayerActivity : AppCompatActivity() {
                 if (locked) return true
                 val w = gestureView.width
                 when {
-                    gDoubleTap && e.x < w / 3f -> { seekTo(player.time - seekStep); flashDoubleTap(true) }
-                    gDoubleTap && e.x > w * 2 / 3f -> { seekTo(player.time + seekStep); flashDoubleTap(false) }
+                    gDoubleTap && e.x < w / 3f -> { seekBy(-seekStep); flashDoubleTap(true) }
+                    gDoubleTap && e.x > w * 2 / 3f -> { seekBy(seekStep); flashDoubleTap(false) }
                     else -> togglePlay()
                 }
                 return true
@@ -1344,6 +1399,162 @@ class PlayerActivity : AppCompatActivity() {
             hideInfoLater(2000)
         } catch (_: Exception) {
         }
+    }
+
+    // =====================================================================
+    // Clip maker: pick a start and an end while watching, then save that part as a new video
+    private fun enterClipMode() {
+        if (length <= 0) {
+            toast(getString(R.string.clip_no_stream))
+            return
+        }
+        clipMode = true
+        clipStart = player.time.coerceIn(0, length)
+        clipEnd = (clipStart + 30_000).coerceAtMost(length)
+        clipPanel.visibility = View.VISIBLE
+        clipRange.visibility = View.VISIBLE
+        updateClipUi()
+        showControls()
+        info(getString(R.string.clip_hint))
+        hideInfoLater(4000)
+        if (isTv) findViewById<View>(R.id.clip_start).requestFocus()
+    }
+
+    private fun exitClipMode() {
+        clipMode = false
+        handler.removeCallbacks(clipPreviewRunnable)
+        clipPanel.visibility = View.GONE
+        clipRange.visibility = View.GONE
+        scheduleHide()
+    }
+
+    private fun setClipStart() {
+        clipStart = player.time.coerceIn(0, length)
+        if (clipEnd <= clipStart + 1000) clipEnd = (clipStart + 30_000).coerceAtMost(length)
+        updateClipUi()
+    }
+
+    private fun setClipEnd() {
+        val t = player.time.coerceIn(0, length)
+        if (t <= clipStart + 1000) {
+            toast(getString(R.string.clip_too_short))
+            return
+        }
+        clipEnd = t
+        updateClipUi()
+    }
+
+    private fun previewClip() {
+        seekTo(clipStart)
+        player.play()
+        updatePlayIcon(true)
+        handler.removeCallbacks(clipPreviewRunnable)
+        handler.postDelayed(clipPreviewRunnable, 400)
+    }
+
+    private fun updateClipUi() {
+        clipLabel.text = Fmt.time(clipStart) + "  →  " + Fmt.time(clipEnd) + "   (" + Fmt.time(clipEnd - clipStart) + ")"
+        updateClipRange()
+    }
+
+    /** Highlights the chosen part on the seek bar. */
+    private fun updateClipRange() {
+        if (length <= 0) return
+        val track = seek.width - seek.paddingLeft - seek.paddingRight
+        if (track <= 0) {
+            seek.post { updateClipRange() }
+            return
+        }
+        val left = seek.paddingLeft + (track * (clipStart.toDouble() / length)).toInt()
+        val right = seek.paddingLeft + (track * (clipEnd.toDouble() / length)).toInt()
+        val lp = clipRange.layoutParams as FrameLayout.LayoutParams
+        lp.width = (right - left).coerceAtLeast((4 * resources.displayMetrics.density).toInt())
+        lp.marginStart = left
+        lp.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+        clipRange.layoutParams = lp
+    }
+
+    private fun saveClip() {
+        val src = uris.getOrNull(index) ?: return
+        if (src.startsWith("http") || src.startsWith("rtsp") || src.startsWith("rtmp") || src.startsWith("mms")) {
+            toast(getString(R.string.clip_no_stream))
+            return
+        }
+        if (clipEnd - clipStart < 1000) {
+            toast(getString(R.string.clip_too_short))
+            return
+        }
+        if (Build.VERSION.SDK_INT < 29 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            storagePerm.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        exportClip()
+    }
+
+    private fun exportClip() {
+        val src = uris.getOrNull(index) ?: return
+        if (player.isPlaying) player.pause()
+        updatePlayIcon(false)
+        handler.removeCallbacks(clipPreviewRunnable)
+
+        val d = resources.displayMetrics.density
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val pct = TextView(this).apply { text = "0%"; setPadding(0, (8 * d).toInt(), 0, 0) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * d).toInt(), (12 * d).toInt(), (24 * d).toInt(), 0)
+            addView(bar)
+            addView(pct)
+        }
+        val ex = ClipExporter(applicationContext)
+        exporter = ex
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.clip_making) + "  " + Fmt.time(clipEnd - clipStart))
+            .setView(box)
+            .setCancelable(false)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> ex.cancel() }
+            .show()
+
+        ex.start(src, titles.getOrNull(index) ?: "Video", clipStart, clipEnd, object : ClipExporter.Callback {
+            override fun onProgress(percent: Int) {
+                bar.progress = percent
+                pct.text = "$percent%"
+            }
+
+            override fun onDone(uri: Uri?, where: String, withoutSound: Boolean) {
+                dlg.dismiss()
+                exitClipMode()
+                showClipSaved(uri, where, withoutSound)
+            }
+
+            override fun onError(message: String) {
+                dlg.dismiss()
+                AlertDialog.Builder(this@PlayerActivity)
+                    .setTitle(R.string.clip_failed)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        })
+    }
+
+    private fun showClipSaved(uri: Uri?, where: String, withoutSound: Boolean) {
+        val b = AlertDialog.Builder(this)
+            .setTitle(R.string.clip_saved)
+            .setMessage((if (withoutSound) getString(R.string.clip_saved_mute) + "\n\n" else "") + where)
+            .setPositiveButton(android.R.string.ok, null)
+        if (uri != null) {
+            b.setNeutralButton(R.string.share) { _, _ ->
+                val i = Intent(Intent.ACTION_SEND).setType("video/mp4")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                try { startActivity(Intent.createChooser(i, getString(R.string.share))) } catch (_: Exception) {}
+            }
+        }
+        b.show()
     }
 
     /** Video surface changes need a fresh screen; continue from the same spot. */

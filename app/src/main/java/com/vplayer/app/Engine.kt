@@ -24,6 +24,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
@@ -182,6 +183,7 @@ class VlcEngine(
         }
         media.addOption(":network-caching=1500")
         media.addOption(":file-caching=1500")
+        media.addOption(":input-fast-seek")   // jump to the nearest keyframe instead of decoding up to the exact frame
         if (startMs > 0) media.addOption(":start-time=" + (startMs / 1000.0))
         mp.setMedia(media)
         media.release()
@@ -401,6 +403,9 @@ class ExoEngine(
     override val isPlaying: Boolean get() = exo.isPlaying
     override val time: Long get() = exo.currentPosition
     override fun setTime(ms: Long) {
+        // Land on a keyframe (instant) in the direction of the jump, instead of decoding
+        // from the previous keyframe up to the exact frame (that took 1–2 s on TVs).
+        exo.setSeekParameters(if (ms >= exo.currentPosition) SeekParameters.NEXT_SYNC else SeekParameters.PREVIOUS_SYNC)
         exo.seekTo(ms)
         listener?.onTime(ms)
     }
